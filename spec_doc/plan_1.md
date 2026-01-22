@@ -48,36 +48,37 @@ supatoneTTS/
 │   │   ├── tts.json
 │   │   └── unicode_indexer.json
 │   └── voice_styles/         # 음성 스타일 JSON (F1-F5, M1-M5)
-├── src/                      # ✅ Phase 0-1 완료
+├── src/                      # ✅ Phase 0-5 완료
 │   ├── __init__.py
 │   ├── config.py             # ✅ 중앙 설정 관리
 │   ├── exceptions.py         # ✅ 커스텀 예외 정의
 │   ├── model/
 │   │   ├── __init__.py       # ✅ exports
-│   │   └── loader.py         # ✅ ModelLoader (singleton)
+│   │   ├── loader.py         # ✅ ModelLoader (singleton)
+│   │   └── onnx_tts.py       # ✅ v2.0.0 직접 ONNX 추론
 │   ├── tts/
 │   │   ├── __init__.py       # ✅ exports
 │   │   └── engine.py         # ✅ TTSEngine
 │   ├── api/
 │   │   ├── __init__.py
-│   │   ├── main.py           # 미구현
+│   │   ├── main.py           # ✅ FastAPI 앱
 │   │   ├── schemas.py        # ✅ Pydantic 스키마
-│   │   └── middleware.py     # 미구현
+│   │   └── middleware.py     # ✅ CORS, 요청 ID
 │   ├── services/
 │   │   ├── __init__.py
 │   │   └── task_manager.py   # ✅ Task 상태 관리
 │   └── utils/
 │       ├── __init__.py
-│       ├── text_processor.py # 미구현
-│       ├── audio_converter.py # 미구현
-│       └── file_utils.py     # 미구현
+│       ├── text_processor.py # ✅ 텍스트 분리
+│       ├── audio_converter.py # ✅ WAV/MP3 변환
+│       └── file_utils.py     # ✅ ZIP, base64
 ├── scripts/                  # ✅ 추가됨
 │   └── cli_test.py           # ✅ CLI 테스트 도구
-├── static/                   # 미구현
-│   ├── index.html
-│   ├── styles.css
-│   └── app.js
-├── tests/                    # ✅ 61개 테스트
+├── static/                   # ✅ Phase 5 완료
+│   ├── index.html            # ✅ 웹 UI (한국어)
+│   ├── styles.css            # ✅ 반응형 스타일
+│   └── app.js                # ✅ 상태관리, API 연동
+├── tests/                    # ✅ 174개 테스트
 │   ├── __init__.py
 │   ├── conftest.py           # ✅ 테스트 픽스처
 │   ├── test_model_loader.py  # ✅ 24개 테스트
@@ -462,16 +463,36 @@ python run.py
 # http://localhost:8000/docs (API 문서)
 ```
 
-### Phase 5: 웹 UI (1일)
+### Phase 5: 웹 UI (1일) ✅ 완료
 
 **목표**: 사용 가능한 웹 인터페이스
 
-- [ ] 텍스트 입력 영역
-- [ ] 파일 업로드 버튼
-- [ ] 옵션 선택 (음성, 언어, 포맷, 비트레이트, 속도)
-- [ ] 생성 결과 목록
-- [ ] 개별 다운로드 / 전체 ZIP 다운로드
-- [ ] 오디오 미리듣기
+- [x] 텍스트 입력 영역 (5000자 제한, 글자 수 카운터)
+- [x] 파일 업로드 버튼 (.txt)
+- [x] 옵션 선택 (음성, 언어, 포맷, 비트레이트, 속도, 품질)
+- [x] 생성 결과 목록
+- [x] 개별 다운로드 / 전체 ZIP 다운로드
+- [x] 오디오 미리듣기 (play/pause)
+
+**추가 구현:**
+- [x] TTS 엔진 v2.0.0 업그레이드 (직접 ONNX 추론)
+- [x] 한국어 발음 품질 문제 해결 (supertonic v1.0.0 버그)
+- [x] 언어별 기본 속도 설정 (영어: 1.05)
+- [x] Dead code 정리
+
+**구현된 파일:**
+```
+static/
+├── index.html    # 158줄 - 시맨틱 HTML, 한국어 라벨
+├── styles.css    # 665줄 - CSS 변수, 반응형 그리드
+└── app.js        # 870줄 - 상태관리, API Client, PollingManager
+```
+
+**JavaScript 모듈:**
+- `API` - fetch 래퍼, 에러 처리
+- `PollingManager` - 비동기 작업 폴링 (1초 간격)
+- `AudioPlayer` - 오디오 재생/일시정지
+- `Toast` - 알림 메시지
 
 ### Phase 6: 최적화 (0.5일)
 
@@ -745,10 +766,11 @@ scheduler.start()
 | `src/tts/batch.py` | 배치 합성, 진행률 추적 | ✅ 완료 |
 | `src/utils/audio_converter.py` | 포맷 변환 (WAV/MP3) | ✅ 완료 |
 | `src/utils/file_utils.py` | 파일 정리, ZIP 생성, base64 | ✅ 완료 |
+| `src/model/onnx_tts.py` | v2.0.0 직접 ONNX 추론 모듈 | ✅ 완료 |
 | `scripts/cli_test.py` | CLI 테스트 도구 (배치 지원) | ✅ 완료 |
-| `static/index.html` | 웹 UI (HTML) | 미구현 |
-| `static/styles.css` | 웹 UI (CSS) | 미구현 |
-| `static/app.js` | 웹 UI (JavaScript) | 미구현 |
+| `static/index.html` | 웹 UI (HTML, 한국어) | ✅ 완료 |
+| `static/styles.css` | 웹 UI (CSS, 반응형) | ✅ 완료 |
+| `static/app.js` | 웹 UI (JavaScript, 상태관리) | ✅ 완료 |
 | `tests/conftest.py` | 테스트 픽스처 | ✅ 완료 |
 | `tests/test_model_loader.py` | 모델 로더 테스트 (24개) | ✅ 완료 |
 | `tests/test_tts_engine.py` | TTS 엔진 테스트 (25개) | ✅ 완료 |
@@ -769,15 +791,17 @@ scheduler.start()
 4. ~~**완료**: Phase 2 텍스트 처리 (다중 문장 분리, 배치 처리)~~ ✅
 5. ~~**완료**: Phase 3 오디오 변환 (MP3 변환, 비트레이트 옵션)~~ ✅
 6. ~~**완료**: Phase 4 API 서버 (FastAPI, 10개 엔드포인트)~~ ✅
-7. **다음**: Phase 5 웹 UI (HTML/CSS/JS)
+7. ~~**완료**: Phase 5 웹 UI (HTML/CSS/JS, v2.0.0 엔진 업그레이드)~~ ✅
+8. **다음**: Phase 6 최적화 (워밍업, 메모리, 임시 파일 정리)
 
 ---
 
 **작성일**: 2026-01-22
-**버전**: 1.5
+**버전**: 1.6
 **변경사항**:
 - v1.1: 아키텍처 검토 결과 반영 (Phase 0 추가, Sync/Async 전략, 보안, 로깅)
 - v1.2: Phase 0, Phase 1 구현 완료 (supertonic 패키지 사용, 61개 테스트 통과)
 - v1.3: Phase 2 구현 완료 (TextProcessor, BatchSynthesizer, TDD 116개 테스트)
 - v1.4: Phase 3 구현 완료 (AudioConverter, WAV/MP3 변환, 비트레이트 옵션, TDD 142개 테스트)
 - v1.5: Phase 4 구현 완료 (FastAPI 앱, 10개 엔드포인트, Sync/Async 분기, TDD 174개 테스트)
+- v1.6: Phase 5 구현 완료 (웹 UI, TTS 엔진 v2.0.0 업그레이드, 한국어 발음 품질 수정, dead code 정리)
