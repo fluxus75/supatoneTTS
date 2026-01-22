@@ -3,6 +3,9 @@ name = "supatoneTTS"
 version = "0.1.0"
 description = "TTS API service using ONNX models"
 requires-python = ">=3.11"
+dependencies = [
+    "supertonic>=1.0.0",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
