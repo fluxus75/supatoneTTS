@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     server_host: str = "127.0.0.1"
     server_port: int = 8000
 
-    # Path settings
-    model_path: Path = Path("assets/onnx")
+    # Path settings - model_path should be parent directory containing onnx/ subdirectory
+    model_path: Path = Path("assets")
     voice_styles_path: Path = Path("assets/voice_styles")
     output_dir: Path = Path("output")
     logs_dir: Path = Path("logs")

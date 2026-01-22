@@ -29,7 +29,7 @@ def test_settings(temp_dir: Path) -> Settings:
     return Settings(
         server_host="127.0.0.1",
         server_port=8000,
-        model_path=Path("assets/onnx"),
+        model_path=Path("assets"),
         voice_styles_path=Path("assets/voice_styles"),
         output_dir=output_dir,
         logs_dir=logs_dir,

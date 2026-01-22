@@ -36,50 +36,56 @@
 - **Vanilla JS + HTML/CSS**: 의존성 최소화
 - 별도 빌드 과정 없음
 
-### 구조
+### 구조 (현재 상태)
 ```
 supatoneTTS/
-├── assets/
-│   ├── onnx/                 # ONNX 모델
-│   └── voice_styles/         # 음성 스타일 JSON (M1-F3)
-├── src/
+├── assets/                   # ✅ 구성됨
+│   ├── onnx/                 # ONNX 모델 파일들
+│   │   ├── duration_predictor.onnx
+│   │   ├── text_encoder.onnx
+│   │   ├── vector_estimator.onnx
+│   │   ├── vocoder.onnx
+│   │   ├── tts.json
+│   │   └── unicode_indexer.json
+│   └── voice_styles/         # 음성 스타일 JSON (F1-F5, M1-M5)
+├── src/                      # ✅ Phase 0-1 완료
 │   ├── __init__.py
-│   ├── config.py             # 중앙 설정 관리
-│   ├── exceptions.py         # 커스텀 예외 정의
+│   ├── config.py             # ✅ 중앙 설정 관리
+│   ├── exceptions.py         # ✅ 커스텀 예외 정의
 │   ├── model/
-│   │   ├── __init__.py
-│   │   └── loader.py         # 모델 로더
+│   │   ├── __init__.py       # ✅ exports
+│   │   └── loader.py         # ✅ ModelLoader (singleton)
 │   ├── tts/
-│   │   ├── __init__.py
-│   │   └── engine.py         # TTS 엔진
+│   │   ├── __init__.py       # ✅ exports
+│   │   └── engine.py         # ✅ TTSEngine
 │   ├── api/
 │   │   ├── __init__.py
-│   │   ├── main.py           # FastAPI 앱
-│   │   ├── schemas.py        # Pydantic 요청/응답 스키마
-│   │   └── middleware.py     # CORS, 로깅, 요청 ID
+│   │   ├── main.py           # 미구현
+│   │   ├── schemas.py        # ✅ Pydantic 스키마
+│   │   └── middleware.py     # 미구현
 │   ├── services/
 │   │   ├── __init__.py
-│   │   └── task_manager.py   # Task 상태 관리
+│   │   └── task_manager.py   # ✅ Task 상태 관리
 │   └── utils/
 │       ├── __init__.py
-│       ├── text_processor.py # 텍스트 분리/처리
-│       ├── audio_converter.py # 포맷 변환
-│       └── file_utils.py     # 파일 정리, ZIP 생성
-├── static/
-│   ├── index.html            # 웹 UI
-│   ├── styles.css            # 스타일시트
-│   └── app.js                # 프론트엔드 로직
-├── tests/
+│       ├── text_processor.py # 미구현
+│       ├── audio_converter.py # 미구현
+│       └── file_utils.py     # 미구현
+├── scripts/                  # ✅ 추가됨
+│   └── cli_test.py           # ✅ CLI 테스트 도구
+├── static/                   # 미구현
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+├── tests/                    # ✅ 61개 테스트
 │   ├── __init__.py
-│   ├── conftest.py           # 테스트 픽스처
-│   ├── test_text_processor.py
-│   ├── test_audio_converter.py
-│   ├── test_api.py
-│   └── test_tts_engine.py
-├── output/                   # 생성된 오디오 (임시)
-├── .env.example              # 환경변수 예시
-├── requirements.txt
-└── run.py                    # 실행 스크립트
+│   ├── conftest.py           # ✅ 테스트 픽스처
+│   ├── test_model_loader.py  # ✅ 24개 테스트
+│   ├── test_tts_engine.py    # ✅ 25개 테스트
+│   └── test_task_manager.py  # ✅ 12개 테스트
+├── output/                   # ✅ 생성된 오디오
+├── pyproject.toml            # ✅ 프로젝트 설정
+└── .venv/                    # ✅ 가상환경 (uv)
 ```
 
 ---
@@ -225,33 +231,66 @@ class SynthesizeRequest(BaseModel):
 | 파라미터 | 설명 | 기본값 | 범위 |
 |----------|------|--------|------|
 | speed | 음성 속도 | 1.05 | 0.5~2.0 |
-| total_steps | 디노이징 단계 (품질) | 2 | 2~10 |
-| pitch_shift | 피치 조절 | 0 | -12~+12 |
+| total_steps | 디노이징 단계 (품질) | 5 | 2~15 |
+
+**supertonic 패키지 API (Phase 1에서 검증됨):**
+```python
+from supertonic import TTS
+
+# TTS 인스턴스 생성
+tts = TTS(model_dir="assets", auto_download=False)
+
+# 속성
+tts.sample_rate      # 44100 Hz
+tts.voice_style_names  # ['F1', 'F2', ..., 'M5']
+
+# 음성 스타일 로드
+style = tts.get_voice_style("F1")
+
+# 합성 (반환: audio shape (1, samples), timestamps)
+audio, timestamps = tts.synthesize(
+    text="안녕하세요",
+    voice_style=style,
+    total_steps=5,      # 2-15 (품질)
+    speed=1.0,          # 0.5-2.0
+    max_chunk_length=300,
+    silence_duration=0.3,
+)
+
+# 파일 저장
+tts.save_audio(audio, "output.wav")
+```
+
+**주의사항:**
+- `model_dir`은 `onnx/` 서브디렉토리를 포함하는 상위 디렉토리여야 함
+- 오디오 출력: float32, shape (1, samples), 44100Hz
+- pitch_shift는 supertonic 1.0.0에서 지원하지 않음
 
 ---
 
 ## 개발 단계
 
-### Phase 0: 아키텍처 설정 (0.5일)
+### Phase 0: 아키텍처 설정 (0.5일) ✅ 완료
 
 **목표**: 견고한 기반 구조 확립
 
-- [ ] 프로젝트 디렉토리 구조 생성 (`__init__.py` 포함)
-- [ ] `src/config.py` 구현 (Pydantic Settings)
-- [ ] `src/exceptions.py` 커스텀 예외 정의
-- [ ] `src/api/schemas.py` 요청/응답 스키마 정의
-- [ ] `src/services/task_manager.py` 스켈레톤 구현
-- [ ] 로깅 설정 구성
-- [ ] `tests/conftest.py` 테스트 픽스처 설정
+- [x] 프로젝트 디렉토리 구조 생성 (`__init__.py` 포함)
+- [x] `src/config.py` 구현 (Pydantic Settings)
+- [x] `src/exceptions.py` 커스텀 예외 정의
+- [x] `src/api/schemas.py` 요청/응답 스키마 정의
+- [x] `src/services/task_manager.py` 스켈레톤 구현
+- [x] 로깅 설정 구성
+- [x] `tests/conftest.py` 테스트 픽스처 설정
 
 ```python
-# src/config.py 예시
+# src/config.py (실제 구현)
 from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
-    model_path: str = "assets/onnx"
-    voice_styles_path: str = "assets/voice_styles"
-    output_dir: str = "output"
+    # model_path는 onnx/ 서브디렉토리를 포함하는 상위 디렉토리
+    model_path: Path = Path("assets")
+    voice_styles_path: Path = Path("assets/voice_styles")
+    output_dir: Path = Path("output")
     max_text_length: int = 5000
     max_sentences: int = 50
     max_file_size_kb: int = 100
@@ -259,55 +298,169 @@ class Settings(BaseSettings):
     server_port: int = 8000
     temp_file_max_age_hours: int = 1
 
-    class Config:
-        env_prefix = "TTS_"
+    model_config = SettingsConfigDict(env_prefix="TTS_")
+
+    @property
+    def available_voices(self) -> list[str]:
+        """음성 스타일 목록 반환"""
+        return sorted(p.stem for p in self.voice_styles_path.glob("*.json"))
 ```
 
-### Phase 1: 코어 엔진 (1일)
+### Phase 1: 코어 엔진 (1일) ✅ 완료
 
 **목표**: 기본 TTS 생성 동작
 
-- [ ] ONNX 모델 로더 구현
-- [ ] TTS 엔진 구현 (단일 문장)
-- [ ] 시작 시 검증 (모델 파일, ffmpeg 존재 확인)
-- [ ] 모델 워밍업 구현
-- [ ] CLI 테스트
-- [ ] 단위 테스트 작성
+- [x] 모델 로더 구현 (`src/model/loader.py` - supertonic 패키지 사용)
+- [x] TTS 엔진 구현 (`src/tts/engine.py` - 단일 문장)
+- [x] 시작 시 검증 (모델 파일, ffmpeg 존재 확인)
+- [x] 모델 워밍업 구현
+- [x] CLI 테스트 (`scripts/cli_test.py`)
+- [x] 단위 테스트 작성 (49개 테스트)
 
+**구현 결정사항:**
+- ONNX Runtime 직접 사용 대신 **supertonic pip 패키지** 사용
+- 간단한 API, 공식 지원, 안정적
+- 모델 로딩/워밍업 자동 처리
+
+**구현된 클래스:**
 ```python
-# 목표 코드
-engine = SupertonicEngine()
-audio = engine.synthesize("Hello", voice="M1", lang="en")
+# ModelLoader (Singleton) - src/model/loader.py
+loader = get_model_loader()
+validation = loader.validate_system()  # SystemValidation 반환
+loader.load(auto_download=False)
+loader.warm_up()  # 워밍업 수행, duration 반환
+
+# TTSEngine - src/tts/engine.py
+engine = get_tts_engine()
+result = engine.synthesize("Hello", SynthesisOptions(voice="F1", speed=1.0))
+# SynthesisResult(audio_data, sample_rate=44100, duration_seconds, file_path)
 ```
 
-### Phase 2: 텍스트 처리 (0.5일)
+**CLI 사용 예:**
+```bash
+# 시스템 검증만
+python scripts/cli_test.py --validate-only
+
+# 전체 합성
+python scripts/cli_test.py "안녕하세요" -v F1 -s 1.0 -q 5
+```
+
+### Phase 2: 텍스트 처리 (0.5일) ✅ 완료
 
 **목표**: 다중 문장 처리
 
-- [ ] 텍스트 분리 로직 (줄바꿈 기준)
-- [ ] 연결 문장 감지 로직
-- [ ] 배치 처리 구현
+- [x] 텍스트 분리 로직 (줄바꿈 기준) - `TextProcessor`
+- [x] 연결 문장 감지 로직 - `ProcessedText.is_single`
+- [x] 배치 처리 구현 - `BatchSynthesizer`
 
-### Phase 3: 오디오 변환 (0.5일)
+**TDD로 구현 (116개 테스트 통과):**
+- `src/utils/text_processor.py` - 텍스트 정규화, 문장 분리, 검증
+- `src/tts/batch.py` - 배치 합성, 진행률 콜백
+
+**구현된 클래스:**
+```python
+# TextProcessor - 텍스트 처리
+processor = get_text_processor()
+result = processor.process("Hello\nWorld", split=True)
+# ProcessedText(sentences=("Hello", "World"), is_single=False)
+
+# BatchSynthesizer - 배치 합성
+synthesizer = get_batch_synthesizer()
+batch_result = synthesizer.synthesize_text(
+    text="Hello\nWorld",
+    options=SynthesisOptions(voice="F1"),
+    progress_callback=lambda p: print(f"{p.percentage}%"),
+)
+# BatchResult(results=(...), total_duration=2.5)
+```
+
+**CLI 사용 예:**
+```bash
+# 다중 문장 합성 (줄바꿈 분리)
+python scripts/cli_test.py "안녕하세요\n반갑습니다" --split
+```
+
+### Phase 3: 오디오 변환 (0.5일) ✅ 완료
 
 **목표**: MP3 변환 + 비트레이트 옵션
 
-- [ ] ffmpeg/pydub 통합
-- [ ] WAV → MP3 변환
-- [ ] 비트레이트 옵션 (128k, 192k, 320k)
+- [x] ffmpeg/pydub 통합
+- [x] WAV → MP3 변환
+- [x] 비트레이트 옵션 (128k, 192k, 320k)
 
-### Phase 4: API 서버 (1일)
+**TDD로 구현 (142개 테스트 통과):**
+- `src/utils/audio_converter.py` - WAV/MP3 변환, 비트레이트 옵션
+- `tests/test_audio_converter.py` - 26개 테스트
+
+**구현된 클래스:**
+```python
+# AudioConverter - 오디오 변환
+converter = get_audio_converter()
+result = converter.convert(
+    audio_data=np.array(...),
+    sample_rate=44100,
+    output_path=Path("output.mp3"),
+    options=ConversionOptions(format=AudioFormat.MP3, bitrate=192),
+)
+# ConversionResult(file_path, format, bitrate, file_size_bytes)
+
+# 파일 변환
+result = converter.convert_file(
+    input_path=Path("input.wav"),
+    output_path=Path("output.mp3"),
+    options=ConversionOptions(format=AudioFormat.MP3, bitrate=320),
+)
+
+# ffmpeg 검증
+AudioConverter.validate_ffmpeg()  # True/False
+```
+
+### Phase 4: API 서버 (1일) ✅ 완료
 
 **목표**: REST API 완성
 
-- [ ] FastAPI 앱 설정 (CORS, 미들웨어)
-- [ ] /synthesize 엔드포인트 (Sync/Async 분기)
-- [ ] /synthesize/file 엔드포인트 (파일 업로드)
-- [ ] /status/{task_id} 엔드포인트 (진행 상태)
-- [ ] 다운로드 엔드포인트 (단일/ZIP)
-- [ ] /health 상세 헬스체크
-- [ ] 요청 ID 미들웨어
-- [ ] API 테스트 작성
+- [x] FastAPI 앱 설정 (CORS, 미들웨어)
+- [x] /synthesize 엔드포인트 (Sync/Async 분기)
+- [x] /synthesize/file 엔드포인트 (파일 업로드)
+- [x] /status/{task_id} 엔드포인트 (진행 상태)
+- [x] 다운로드 엔드포인트 (단일/ZIP)
+- [x] /health 상세 헬스체크
+- [x] 요청 ID 미들웨어
+- [x] API 테스트 작성
+
+**TDD로 구현 (174개 테스트 통과):**
+- `src/api/schemas.py` - 스키마 업데이트 (bitrate, total_steps, split_sentences)
+- `src/utils/file_utils.py` - ZIP 생성, base64 인코딩
+- `src/api/middleware.py` - CORS, 요청 ID 미들웨어
+- `src/api/main.py` - FastAPI 앱, 10개 엔드포인트
+- `run.py` - 서버 진입점
+- `tests/test_file_utils.py` - 17개 테스트
+- `tests/test_api.py` - 15개 API 통합 테스트
+
+**구현된 엔드포인트:**
+```
+POST /api/synthesize        # Sync/Async 분기 (100자 기준)
+POST /api/synthesize/file   # 파일 업로드 (항상 async)
+GET  /api/status/{task_id}  # Task 상태 조회
+GET  /api/download/{task_id}     # 단일 파일 다운로드
+GET  /api/download/{task_id}/zip # ZIP 다운로드
+GET  /api/voices            # 음성 목록
+GET  /api/languages         # 언어 목록
+GET  /api/formats           # 포맷 목록
+GET  /api/health            # 헬스체크
+GET  /                      # 정적 파일 (static/)
+```
+
+**Sync/Async 분기 로직:**
+- 동기 (≤100자 AND 단일 문장): audio_base64 즉시 반환
+- 비동기 (>100자 OR 다중 문장): task_id 반환, polling
+
+**서버 실행:**
+```bash
+python run.py
+# http://localhost:8000
+# http://localhost:8000/docs (API 문서)
+```
 
 ### Phase 5: 웹 UI (1일)
 
@@ -370,27 +523,29 @@ audio = engine.synthesize("Hello", voice="M1", lang="en")
 
 ## 의존성
 
+**현재 설치된 패키지** (uv 관리):
 ```txt
-# requirements.txt
-fastapi==0.104.1
-uvicorn==0.24.0
-python-multipart==0.0.6
-onnxruntime==1.17.0
-soundfile==0.12.1
-numpy==1.24.0
-pydub==0.25.1
-aiofiles==23.2.1
-pydantic-settings==2.1.0
-apscheduler==3.10.4
+# pyproject.toml - 주요 의존성
+supertonic==1.0.0      # TTS 엔진 (onnxruntime 포함)
+fastapi                # REST API
+uvicorn                # ASGI 서버
+pydantic-settings      # 설정 관리
+soundfile              # WAV 처리
 
 # 테스트
-pytest==7.4.3
-pytest-asyncio==0.21.1
-httpx==0.25.2
+pytest
+pytest-asyncio
+httpx
 ```
 
+**supertonic 패키지가 포함하는 의존성:**
+- onnxruntime (CPU)
+- numpy
+- soundfile
+- huggingface-hub
+
 **시스템 요구사항**:
-- Python 3.10+
+- Python 3.11+
 - ffmpeg (MP3 변환용)
 
 ---
@@ -575,37 +730,54 @@ scheduler.start()
 
 ## 파일 목록
 
-| 파일 | 설명 |
-|------|------|
-| `run.py` | 서버 실행 진입점 |
-| `src/config.py` | 중앙 설정 관리 (Pydantic Settings) |
-| `src/exceptions.py` | 커스텀 예외 정의 |
-| `src/model/loader.py` | ONNX 모델 로더 |
-| `src/tts/engine.py` | TTS 합성 엔진 |
-| `src/api/main.py` | FastAPI 앱 및 라우터 |
-| `src/api/schemas.py` | Pydantic 요청/응답 스키마 |
-| `src/api/middleware.py` | CORS, 로깅, 요청 ID 미들웨어 |
-| `src/services/task_manager.py` | Task 상태 관리 |
-| `src/utils/text_processor.py` | 텍스트 분리/정규화 |
-| `src/utils/audio_converter.py` | 포맷 변환 |
-| `src/utils/file_utils.py` | 파일 정리, ZIP 생성 |
-| `static/index.html` | 웹 UI (HTML) |
-| `static/styles.css` | 웹 UI (CSS) |
-| `static/app.js` | 웹 UI (JavaScript) |
-| `tests/conftest.py` | 테스트 픽스처 |
-| `tests/test_*.py` | 단위/통합 테스트 |
+| 파일 | 설명 | 상태 |
+|------|------|------|
+| `run.py` | 서버 실행 진입점 | ✅ 완료 |
+| `src/config.py` | 중앙 설정 관리 (Pydantic Settings) | ✅ 완료 |
+| `src/exceptions.py` | 커스텀 예외 정의 | ✅ 완료 |
+| `src/model/loader.py` | 모델 로더 (supertonic 패키지 래퍼) | ✅ 완료 |
+| `src/tts/engine.py` | TTS 합성 엔진 | ✅ 완료 |
+| `src/api/main.py` | FastAPI 앱 및 라우터 (10개 엔드포인트) | ✅ 완료 |
+| `src/api/schemas.py` | Pydantic 요청/응답 스키마 | ✅ 완료 |
+| `src/api/middleware.py` | CORS, 로깅, 요청 ID 미들웨어 | ✅ 완료 |
+| `src/services/task_manager.py` | Task 상태 관리 | ✅ 완료 |
+| `src/utils/text_processor.py` | 텍스트 분리/정규화 | ✅ 완료 |
+| `src/tts/batch.py` | 배치 합성, 진행률 추적 | ✅ 완료 |
+| `src/utils/audio_converter.py` | 포맷 변환 (WAV/MP3) | ✅ 완료 |
+| `src/utils/file_utils.py` | 파일 정리, ZIP 생성, base64 | ✅ 완료 |
+| `scripts/cli_test.py` | CLI 테스트 도구 (배치 지원) | ✅ 완료 |
+| `static/index.html` | 웹 UI (HTML) | 미구현 |
+| `static/styles.css` | 웹 UI (CSS) | 미구현 |
+| `static/app.js` | 웹 UI (JavaScript) | 미구현 |
+| `tests/conftest.py` | 테스트 픽스처 | ✅ 완료 |
+| `tests/test_model_loader.py` | 모델 로더 테스트 (24개) | ✅ 완료 |
+| `tests/test_tts_engine.py` | TTS 엔진 테스트 (25개) | ✅ 완료 |
+| `tests/test_task_manager.py` | Task 매니저 테스트 (12개) | ✅ 완료 |
+| `tests/test_text_processor.py` | 텍스트 처리 테스트 (32개) | ✅ 완료 |
+| `tests/test_batch_synthesizer.py` | 배치 합성 테스트 (23개) | ✅ 완료 |
+| `tests/test_audio_converter.py` | 오디오 변환 테스트 (26개) | ✅ 완료 |
+| `tests/test_file_utils.py` | 파일 유틸리티 테스트 (17개) | ✅ 완료 |
+| `tests/test_api.py` | API 통합 테스트 (15개) | ✅ 완료 |
 
 ---
 
 ## 다음 단계
 
-1. **즉시**: Phase 0 아키텍처 설정 시작
-2. **모델 확보**: Hugging Face에서 supertonic-2 다운로드
-3. **Phase 1**: 기본 TTS 생성 검증 (시작 검증, 워밍업 포함)
-4. **테스트**: 각 Phase 완료 시 단위 테스트 작성
+1. ~~**완료**: Phase 0 아키텍처 설정~~ ✅
+2. ~~**완료**: 모델 확보 (assets/onnx, assets/voice_styles)~~ ✅
+3. ~~**완료**: Phase 1 기본 TTS 생성 검증~~ ✅
+4. ~~**완료**: Phase 2 텍스트 처리 (다중 문장 분리, 배치 처리)~~ ✅
+5. ~~**완료**: Phase 3 오디오 변환 (MP3 변환, 비트레이트 옵션)~~ ✅
+6. ~~**완료**: Phase 4 API 서버 (FastAPI, 10개 엔드포인트)~~ ✅
+7. **다음**: Phase 5 웹 UI (HTML/CSS/JS)
 
 ---
 
 **작성일**: 2026-01-22
-**버전**: 1.1
-**변경사항**: 아키텍처 검토 결과 반영 (Phase 0 추가, Sync/Async 전략, 보안, 로깅)
+**버전**: 1.5
+**변경사항**:
+- v1.1: 아키텍처 검토 결과 반영 (Phase 0 추가, Sync/Async 전략, 보안, 로깅)
+- v1.2: Phase 0, Phase 1 구현 완료 (supertonic 패키지 사용, 61개 테스트 통과)
+- v1.3: Phase 2 구현 완료 (TextProcessor, BatchSynthesizer, TDD 116개 테스트)
+- v1.4: Phase 3 구현 완료 (AudioConverter, WAV/MP3 변환, 비트레이트 옵션, TDD 142개 테스트)
+- v1.5: Phase 4 구현 완료 (FastAPI 앱, 10개 엔드포인트, Sync/Async 분기, TDD 174개 테스트)

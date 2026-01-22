@@ -37,19 +37,33 @@ class SynthesizeRequest(BaseModel):
         default="F1",
         description="Voice style to use (e.g., F1, M1)",
     )
-    language: Literal["ko", "en", "ja", "zh"] = Field(
+    language: Literal["ko", "en", "es", "pt", "fr"] = Field(
         default="ko",
-        description="Language code (ko, en, ja, zh)",
+        description="Language code (ko, en, es, pt, fr)",
     )
     format: AudioFormat = Field(
         default=AudioFormat.WAV,
         description="Output audio format",
+    )
+    bitrate: Literal[128, 192, 320] = Field(
+        default=192,
+        description="MP3 bitrate in kbps (ignored for WAV)",
     )
     speed: float = Field(
         default=1.0,
         ge=0.5,
         le=2.0,
         description="Speech speed multiplier (0.5-2.0)",
+    )
+    total_steps: int = Field(
+        default=5,
+        ge=2,
+        le=15,
+        description="Quality level for synthesis (2-15, higher is better)",
+    )
+    split_sentences: bool = Field(
+        default=True,
+        description="Split text by newlines into separate audio files",
     )
 
     @field_validator("text")
@@ -68,8 +82,8 @@ class SynthesizeRequest(BaseModel):
 class SyncResponse(BaseModel):
     """Response schema for synchronous synthesis."""
 
-    success: bool = True
-    file_path: str = Field(..., description="Path to generated audio file")
+    mode: Literal["sync"] = "sync"
+    audio_base64: str = Field(..., description="Base64-encoded audio data")
     duration_seconds: float = Field(..., description="Audio duration in seconds")
     format: AudioFormat
 
@@ -77,7 +91,7 @@ class SyncResponse(BaseModel):
 class AsyncResponse(BaseModel):
     """Response schema for async task submission."""
 
-    success: bool = True
+    mode: Literal["async"] = "async"
     task_id: str = Field(..., description="UUID for tracking the task")
     status: TaskStatus = TaskStatus.PENDING
     message: str = Field(default="Task submitted successfully")
@@ -132,3 +146,17 @@ class VoicesResponse(BaseModel):
 
     voices: list[str]
     default_voice: str = "F1"
+
+
+class LanguagesResponse(BaseModel):
+    """Response schema for listing supported languages."""
+
+    languages: list[str]
+    default_language: str = "ko"
+
+
+class FormatsResponse(BaseModel):
+    """Response schema for listing supported audio formats."""
+
+    formats: list[str]
+    default_format: str = "wav"
