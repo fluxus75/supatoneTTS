@@ -27,16 +27,6 @@ class InvalidVoiceError(TTSBaseError):
         )
 
 
-class InvalidLanguageError(TTSBaseError):
-    """Raised when an unsupported language is requested."""
-
-    def __init__(self, language: str, supported_languages: list[str]) -> None:
-        super().__init__(
-            message=f"Unsupported language: {language}",
-            details={"language": language, "supported_languages": supported_languages},
-        )
-
-
 class TextTooLongError(TTSBaseError):
     """Raised when input text exceeds maximum length."""
 
@@ -54,16 +44,6 @@ class TooManySentencesError(TTSBaseError):
         super().__init__(
             message=f"Too many sentences: {count} (max: {max_count})",
             details={"count": count, "max_count": max_count},
-        )
-
-
-class FileTooLargeError(TTSBaseError):
-    """Raised when a file exceeds maximum size."""
-
-    def __init__(self, size_kb: float, max_size_kb: int) -> None:
-        super().__init__(
-            message=f"File too large: {size_kb:.1f}KB (max: {max_size_kb}KB)",
-            details={"size_kb": size_kb, "max_size_kb": max_size_kb},
         )
 
 

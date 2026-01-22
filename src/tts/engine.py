@@ -1,7 +1,7 @@
-"""TTS synthesis engine wrapping supertonic.
+"""TTS synthesis engine using direct ONNX inference.
 
 This module provides the TTSEngine class for text-to-speech synthesis,
-wrapping the supertonic TTS library with additional features like
+using the v2.0.0 direct ONNX approach with additional features like
 validation, file output, and API schema integration.
 """
 
@@ -27,6 +27,29 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Language code mapping
+LANGUAGE_MAP = {
+    "korean": "ko",
+    "english": "en",
+    "spanish": "es",
+    "portuguese": "pt",
+    "french": "fr",
+    "ko": "ko",
+    "en": "en",
+    "es": "es",
+    "pt": "pt",
+    "fr": "fr",
+}
+
+# Default speed by language (English sounds more natural at 1.05)
+DEFAULT_SPEED_BY_LANG = {
+    "en": 1.05,
+    "ko": 1.0,
+    "es": 1.0,
+    "pt": 1.0,
+    "fr": 1.0,
+}
+
 
 @dataclass(frozen=True)
 class SynthesisOptions:
@@ -37,11 +60,13 @@ class SynthesisOptions:
         speed: Speech speed multiplier (0.5-2.0, default 1.0).
         total_steps: Quality level for synthesis (2-15, default 5).
             Higher values produce better quality but take longer.
+        language: Language code (ko, en, es, pt, fr). Default is "ko".
     """
 
     voice: str = "F1"
     speed: float = 1.0
     total_steps: int = 5
+    language: str = "ko"
 
     def __post_init__(self) -> None:
         """Validate options after initialization."""
@@ -71,7 +96,7 @@ class SynthesisResult:
 class TTSEngine:
     """TTS synthesis engine providing synthesis capabilities.
 
-    This class wraps the supertonic TTS library and provides:
+    This class wraps the v2.0.0 direct ONNX TTS and provides:
     - Text validation (length limits)
     - Voice style validation
     - Synthesis to numpy arrays
@@ -129,12 +154,45 @@ class TTSEngine:
 
         return voice
 
+    def _normalize_language(self, language: str) -> str:
+        """Normalize language code.
+
+        Args:
+            language: Language name or code.
+
+        Returns:
+            Two-letter language code.
+        """
+        lang_lower = language.lower()
+        return LANGUAGE_MAP.get(lang_lower, "ko")
+
+    def _normalize_volume(
+        self, audio: NDArray[np.float32], target_peak: float = 0.9
+    ) -> NDArray[np.float32]:
+        """Normalize audio volume to target peak amplitude.
+
+        The model outputs audio with low amplitude (~0.15).
+        This method normalizes to a target peak for better playback volume.
+
+        Args:
+            audio: Input audio array.
+            target_peak: Target peak amplitude (default 0.9 to avoid clipping).
+
+        Returns:
+            Volume-normalized audio array.
+        """
+        current_peak = np.max(np.abs(audio))
+        if current_peak > 0:
+            gain = target_peak / current_peak
+            audio = audio * gain
+        return audio
+
     def synthesize(self, text: str, options: SynthesisOptions | None = None) -> SynthesisResult:
         """Synthesize text to audio.
 
         Args:
             text: Text to synthesize.
-            options: Synthesis options (voice, speed, quality).
+            options: Synthesis options (voice, speed, quality, language).
                     Uses defaults if not provided.
 
         Returns:
@@ -153,41 +211,55 @@ class TTSEngine:
         # Validate inputs
         text = self._validate_text(text)
         voice = self._validate_voice(options.voice)
+        language = self._normalize_language(options.language)
+
+        # Apply language-specific default speed if user hasn't customized it
+        speed = options.speed
+        if speed == 1.0:  # Default value, apply language-specific default
+            speed = DEFAULT_SPEED_BY_LANG.get(language, 1.0)
 
         logger.debug(
             f"Synthesizing text ({len(text)} chars) with voice={voice}, "
-            f"speed={options.speed}, steps={options.total_steps}"
+            f"lang={language}, speed={speed}, steps={options.total_steps}"
         )
 
         start_time = time.perf_counter()
 
         try:
             tts = self._loader.get_tts()
-            style = tts.get_voice_style(voice)
+            style = self._loader.get_voice_style(voice)
 
-            audio, _timestamps = tts.synthesize(
+            # v2.0.0 API: tts(text, lang, style, total_step, speed)
+            audio, duration = tts(
                 text=text,
-                voice_style=style,
-                total_steps=options.total_steps,
-                speed=options.speed,
+                lang=language,
+                style=style,
+                total_step=options.total_steps,
+                speed=speed,
             )
 
-            # Audio from supertonic is shape (1, samples), flatten to (samples,)
+            # Audio from v2.0.0 is shape (1, samples), flatten to (samples,)
             if audio.ndim == 2:
                 audio = audio.squeeze(0)
 
-            duration = len(audio) / tts.sample_rate
+            # Trim to actual duration
+            audio = audio[: int(tts.sample_rate * duration[0].item())]
+
+            # Normalize audio volume
+            audio = self._normalize_volume(audio)
+
+            actual_duration = len(audio) / tts.sample_rate
             elapsed = time.perf_counter() - start_time
 
             logger.info(
-                f"Synthesized {duration:.2f}s audio in {elapsed:.2f}s "
-                f"(RTF: {elapsed/duration:.2f}x)"
+                f"Synthesized {actual_duration:.2f}s audio in {elapsed:.2f}s "
+                f"(RTF: {elapsed/actual_duration:.2f}x)"
             )
 
             return SynthesisResult(
                 audio_data=audio.astype(np.float32),
                 sample_rate=tts.sample_rate,
-                duration_seconds=duration,
+                duration_seconds=actual_duration,
                 file_path=None,
             )
 
@@ -217,6 +289,8 @@ class TTSEngine:
             TextTooLongError: If text exceeds maximum length.
             InvalidVoiceError: If voice style is not available.
         """
+        import soundfile as sf
+
         result = self.synthesize(text, options)
         output_path = Path(output_path)
 
@@ -224,11 +298,7 @@ class TTSEngine:
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         try:
-            tts = self._loader.get_tts()
-            # supertonic expects shape (1, samples) for save_audio
-            audio_2d = result.audio_data.reshape(1, -1)
-            tts.save_audio(audio_2d, str(output_path))
-
+            sf.write(str(output_path), result.audio_data, result.sample_rate)
             logger.info(f"Saved audio to {output_path}")
 
             return SynthesisResult(
@@ -261,6 +331,7 @@ class TTSEngine:
             voice=request.voice,
             speed=request.speed,
             total_steps=5,  # Default quality
+            language=request.language,
         )
 
         return self.synthesize(request.text, options)

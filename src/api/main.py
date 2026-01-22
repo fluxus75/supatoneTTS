@@ -23,7 +23,6 @@ from src.api.middleware import setup_middlewares
 from src.api.schemas import (
     AsyncResponse,
     AudioFormat,
-    ErrorResponse,
     FormatsResponse,
     HealthResponse,
     LanguagesResponse,
@@ -35,7 +34,6 @@ from src.api.schemas import (
 )
 from src.config import get_settings
 from src.exceptions import (
-    ConversionError,
     InvalidVoiceError,
     ModelError,
     TaskNotFoundError,
@@ -514,9 +512,6 @@ else:
 # ============================================================================
 # Error Handlers
 # ============================================================================
-
-
-from fastapi.responses import JSONResponse
 
 
 @app.exception_handler(HTTPException)

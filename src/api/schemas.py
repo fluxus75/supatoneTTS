@@ -12,7 +12,6 @@ class AudioFormat(str, Enum):
 
     WAV = "wav"
     MP3 = "mp3"
-    OGG = "ogg"
 
 
 class TaskStatus(str, Enum):

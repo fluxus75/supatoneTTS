@@ -1,7 +1,7 @@
-"""Thread-safe singleton model loader for supertonic TTS.
+"""Thread-safe singleton model loader for TTS using direct ONNX inference.
 
 This module provides a singleton ModelLoader class that manages the lifecycle
-of the supertonic TTS model instance.
+of the TTS model instance using the v2.0.0 direct ONNX approach.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from src.config import get_settings
 from src.exceptions import ModelError
 
 if TYPE_CHECKING:
-    from supertonic import TTS
+    from src.model.onnx_tts import Style, TextToSpeech
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ class SystemValidation:
 
 
 class ModelLoader:
-    """Thread-safe singleton managing supertonic TTS instance.
+    """Thread-safe singleton managing TTS instance with direct ONNX inference.
 
     This class ensures only one TTS model is loaded at a time and provides
     thread-safe access to the model instance.
@@ -83,7 +83,8 @@ class ModelLoader:
         if self._initialized:
             return
 
-        self._tts: TTS | None = None
+        self._tts: TextToSpeech | None = None
+        self._voice_styles: dict[str, Style] = {}
         self._model_lock = threading.Lock()
         self._settings = get_settings()
         self._initialized = True
@@ -148,11 +149,10 @@ class ModelLoader:
         )
 
     def load(self, auto_download: bool = False) -> None:
-        """Load the TTS model.
+        """Load the TTS model using direct ONNX inference.
 
         Args:
-            auto_download: If True, download model from HuggingFace if not found.
-                          Default is False for offline operation.
+            auto_download: Not used in v2.0.0 approach (kept for API compatibility).
 
         Raises:
             ModelError: If model loading fails.
@@ -163,30 +163,32 @@ class ModelLoader:
                 return
 
             try:
-                from supertonic import TTS
+                from src.model.onnx_tts import load_text_to_speech, load_voice_style
 
                 model_path = self._settings.model_path
-                logger.info(f"Loading TTS model from {model_path}")
+                onnx_dir = model_path / "onnx"
+                logger.info(f"Loading TTS model from {onnx_dir}")
 
-                self._tts = TTS(
-                    model_dir=str(model_path),
-                    auto_download=auto_download,
-                )
+                self._tts = load_text_to_speech(str(onnx_dir))
+
+                # Pre-load all voice styles
+                voice_styles_path = self._settings.voice_styles_path
+                for voice_file in voice_styles_path.glob("*.json"):
+                    voice_name = voice_file.stem.upper()
+                    style = load_voice_style([str(voice_file)])
+                    self._voice_styles[voice_name] = style
+                    logger.debug(f"Loaded voice style: {voice_name}")
 
                 logger.info(
                     f"TTS model loaded successfully. "
                     f"Sample rate: {self._tts.sample_rate}, "
-                    f"Voices: {self._tts.voice_style_names}"
+                    f"Voices: {list(self._voice_styles.keys())}"
                 )
 
-            except ImportError as e:
-                raise ModelError(
-                    "supertonic package not installed. Run: pip install supertonic"
-                ) from e
             except FileNotFoundError as e:
                 raise ModelError(
                     f"Model files not found at {self._settings.model_path}. "
-                    "Ensure model files are downloaded or set auto_download=True."
+                    "Ensure model files are downloaded."
                 ) from e
             except Exception as e:
                 raise ModelError(f"Failed to load TTS model: {e}") from e
@@ -212,8 +214,8 @@ class ModelLoader:
         start_time = time.perf_counter()
 
         try:
-            style = self._tts.get_voice_style("F1")
-            self._tts.synthesize(text, style, total_steps=2)
+            style = self.get_voice_style("F1")
+            self._tts(text, "en", style, total_step=2)
         except Exception as e:
             raise ModelError(f"Warmup failed: {e}") from e
 
@@ -227,12 +229,13 @@ class ModelLoader:
             if self._tts is not None:
                 logger.info("Unloading TTS model")
                 self._tts = None
+                self._voice_styles.clear()
 
-    def get_tts(self) -> TTS:
+    def get_tts(self) -> TextToSpeech:
         """Get the loaded TTS instance.
 
         Returns:
-            The supertonic TTS instance.
+            The TextToSpeech instance.
 
         Raises:
             ModelError: If model is not loaded.
@@ -240,6 +243,29 @@ class ModelLoader:
         if self._tts is None:
             raise ModelError("Model not loaded. Call load() first.")
         return self._tts
+
+    def get_voice_style(self, voice_name: str) -> Style:
+        """Get a voice style by name.
+
+        Args:
+            voice_name: Name of the voice style (e.g., "F1", "M1").
+
+        Returns:
+            The Style object for the requested voice.
+
+        Raises:
+            ModelError: If model is not loaded or voice not found.
+        """
+        if self._tts is None:
+            raise ModelError("Model not loaded. Call load() first.")
+
+        voice_name = voice_name.upper()
+        if voice_name not in self._voice_styles:
+            raise ModelError(
+                f"Voice style '{voice_name}' not found. "
+                f"Available: {list(self._voice_styles.keys())}"
+            )
+        return self._voice_styles[voice_name]
 
     @property
     def is_loaded(self) -> bool:
@@ -272,7 +298,7 @@ class ModelLoader:
         """
         if self._tts is None:
             raise ModelError("Model not loaded. Call load() first.")
-        return self._tts.voice_style_names
+        return list(self._voice_styles.keys())
 
 
 def get_model_loader() -> ModelLoader:
