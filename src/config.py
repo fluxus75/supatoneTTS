@@ -1,0 +1,55 @@
+"""Central configuration management using Pydantic Settings."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="TTS_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        protected_namespaces=(),
+    )
+
+    # Server settings
+    server_host: str = "127.0.0.1"
+    server_port: int = 8000
+
+    # Path settings
+    model_path: Path = Path("assets/onnx")
+    voice_styles_path: Path = Path("assets/voice_styles")
+    output_dir: Path = Path("output")
+    logs_dir: Path = Path("logs")
+
+    # Limits
+    max_text_length: int = 5000
+    max_sentences: int = 50
+    max_file_size_kb: int = 100
+
+    # Cleanup settings
+    temp_file_max_age_hours: int = 1
+
+    # Logging
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
+    @property
+    def available_voices(self) -> list[str]:
+        """Get list of available voice style names."""
+        if not self.voice_styles_path.exists():
+            return []
+        return sorted(
+            p.stem for p in self.voice_styles_path.glob("*.json")
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Get cached settings instance."""
+    return Settings()
