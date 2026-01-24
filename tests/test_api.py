@@ -245,3 +245,32 @@ class TestRequestID:
         response = client.get("/api/health")
         assert "X-Request-ID" in response.headers
         assert len(response.headers["X-Request-ID"]) > 0
+
+
+class TestCSPMiddleware:
+    """Tests for Content Security Policy middleware."""
+
+    def test_csp_headers_removed(self, client):
+        """Should remove restrictive CSP headers from responses."""
+        response = client.get("/api/health")
+
+        # Verify CSP headers are not present (removed by middleware)
+        assert "content-security-policy" not in response.headers
+        assert "content-security-policy-report-only" not in response.headers
+        assert "x-content-security-policy" not in response.headers
+
+        # Response should still be valid
+        assert response.status_code == 200
+
+    def test_csp_removal_on_all_endpoints(self, client):
+        """CSP removal should work on any endpoint."""
+        endpoints = [
+            "/api/health",
+            "/api/voices",
+            "/api/languages",
+        ]
+
+        for endpoint in endpoints:
+            response = client.get(endpoint)
+            assert response.status_code == 200
+            assert "content-security-policy" not in response.headers

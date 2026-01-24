@@ -1151,6 +1151,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "soundfile" },
     { name = "supertonic" },
+    { name = "transformers" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1183,6 +1184,7 @@ requires-dist = [
     { name = "soundfile", specifier = "==0.12.1" },
     { name = "supertonic", specifier = ">=1.0.0" },
     { name = "torch", marker = "extra == 'qwen3'", specifier = ">=2.0.0" },
+    { name = "transformers", specifier = ">=4.57.6" },
     { name = "transformers", marker = "extra == 'qwen3'", specifier = ">=4.30.0" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.34.0" },
 ]
@@ -1190,7 +1192,7 @@ provides-extras = ["dev", "qwen3"]
 
 [[package]]
 name = "supertonic"
-version = "1.0.0"
+version = "1.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
@@ -1198,9 +1200,9 @@ dependencies = [
     { name = "onnxruntime" },
     { name = "soundfile" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e6/ae/34392b62f91c88aa1bf1de0b5a0914293754ed69ece883a00f684b01cc24/supertonic-1.0.0.tar.gz", hash = "sha256:147831ec61964f284e94343f4d1105938e4d39d81a78f60f386d0621fbfba658", size = 30494, upload-time = "2025-12-10T08:37:53.363Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/06/74/afc76383e04a4d4facf44ebc4f4220dc2a643368e1496b01e97fca5a9279/supertonic-1.1.2.tar.gz", hash = "sha256:46de845b03ce2ff0f22a1073cf14d471415d9bd9ef3b7fa85af37817e42ad112", size = 33694, upload-time = "2026-01-24T03:26:37.73Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/91/c3/2b09ae71f89b0ccd8fe7582d38582bf8fc8ccf7a3cdcbbdccf49aadd0b84/supertonic-1.0.0-py3-none-any.whl", hash = "sha256:87ba4568a361a90639c7ebba859c6b696e767a604ce92fc97b3e9c9f7dda42c8", size = 28282, upload-time = "2025-12-10T08:37:52.11Z" },
+    { url = "https://files.pythonhosted.org/packages/30/cf/968cfe8849c21d553ffba49c60ce1e5d49b0098065382df2b6fd350d19db/supertonic-1.1.2-py3-none-any.whl", hash = "sha256:ba1e4736cf91a01536153b2a1a98c18f5645063cb4dc36a0a1930cb10c206330", size = 31261, upload-time = "2026-01-24T03:26:35.997Z" },
 ]
 
 [[package]]

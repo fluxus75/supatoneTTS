@@ -280,6 +280,7 @@ class TestQwen3Adapter:
     def test_synthesize_returns_expected_output(self, monkeypatch: Any) -> None:
         """Synthesize returns normalized output for builtin voices."""
         import sys
+        from pathlib import Path
 
         class DummyTorch:
             class Tensor:
@@ -302,6 +303,8 @@ class TestQwen3Adapter:
         settings.force_cpu = True
         settings.cuda_device = 0
         settings.qwen3_model_name = "dummy"
+        settings.qwen3_model_path = Path("assets/qwen3")
+        settings.trust_remote_code = True
 
         monkeypatch.setattr("src.model.adapters.qwen3.get_settings", lambda: settings)
 

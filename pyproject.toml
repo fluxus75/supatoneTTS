@@ -15,6 +15,7 @@ dependencies = [
     "supertonic>=1.0.0",
     "aiofiles==24.1.0",
     "apscheduler==3.10.4",
+    "transformers>=4.57.6",
 ]
 
 [project.optional-dependencies]

@@ -3,6 +3,7 @@
 This module provides middleware for:
 - CORS (Cross-Origin Resource Sharing) configuration
 - Request ID injection for logging
+- CSP (Content Security Policy) header management for development
 """
 
 from __future__ import annotations
@@ -35,6 +36,46 @@ def setup_cors(app: FastAPI) -> None:
         allow_headers=["Content-Type", "X-Request-ID"],  # Explicit headers
     )
     logger.info("CORS middleware configured (allow all origins, no credentials)")
+
+
+class CSPRemovalMiddleware(BaseHTTPMiddleware):
+    """Middleware to remove restrictive CSP headers that block development.
+
+    This middleware removes Content-Security-Policy headers that may be set by
+    browser extensions or proxies during development. It ensures that the web UI
+    can load and execute scripts normally.
+
+    In production, consider using a proper CSP configuration that allows required
+    resources while maintaining security.
+    """
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Response]
+    ) -> Response:
+        """Remove CSP headers from response.
+
+        Args:
+            request: Incoming HTTP request.
+            call_next: Next middleware or route handler.
+
+        Returns:
+            HTTP response with CSP headers removed.
+        """
+        response = await call_next(request)
+
+        # Remove restrictive CSP headers that may be set by proxies/extensions
+        headers_to_remove = [
+            "content-security-policy",
+            "content-security-policy-report-only",
+            "x-content-security-policy",
+        ]
+
+        for header in headers_to_remove:
+            if header in response.headers:
+                del response.headers[header]
+                logger.debug("Removed CSP header: %s", header)
+
+        return response
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):
@@ -95,8 +136,11 @@ def setup_middlewares(app: FastAPI) -> None:
     Args:
         app: FastAPI application instance.
     """
-    # CORS (must be first)
+    # CORS (must be first in the setup list, added last in execution)
     setup_cors(app)
+
+    # CSP Removal (for development - remove restrictive CSP headers)
+    app.add_middleware(CSPRemovalMiddleware)
 
     # Request ID injection
     app.add_middleware(RequestIDMiddleware)

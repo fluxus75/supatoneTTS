@@ -117,15 +117,16 @@ class Qwen3Adapter(BaseTTSAdapter):
             logger.info("Attempting to load Qwen3 from local path: %s", local_path)
             try:
                 return self._load_from_path(str(local_path), local_files_only=True)
-            except (OSError, ValueError) as e:
-                logger.info(
-                    "Local model at '%s' incomplete or corrupted. "
-                    "Falling back to HuggingFace. Error: %s",
+            except Exception as e:
+                logger.warning(
+                    "Local model at '%s' failed to load. Error: %s",
                     local_path,
                     e,
                 )
+                # For Qwen3, local is preferred. If local fails, still try HF fallback
+                logger.info("Falling back to HuggingFace: %s", hf_model_name)
         else:
-            logger.info("Local model path not found: %s", local_path)
+            logger.warning("Local model path not found: %s. Will try HuggingFace.", local_path)
 
         return self._load_from_huggingface(hf_model_name)
 
