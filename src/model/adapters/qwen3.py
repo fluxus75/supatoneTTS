@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from src.config import get_settings
+from src.exceptions import ModelError
 from src.model.adapters.base import BaseTTSAdapter
 from src.model.interfaces import (
     ModelCapabilities,
@@ -16,6 +18,9 @@ from src.model.interfaces import (
     SynthesisParams,
     VoiceConfig,
 )
+
+if TYPE_CHECKING:
+    from transformers import AutoModel, AutoProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -70,40 +75,91 @@ class Qwen3Adapter(BaseTTSAdapter):
     def _do_load(self) -> None:
         try:
             import torch
-            from transformers import AutoModel, AutoProcessor
         except ImportError as exc:
             raise ImportError(
-                "Qwen3 requires 'transformers' and 'torch'. "
-                "Install with: pip install transformers torch"
+                "Qwen3 requires 'torch'. Install with: uv add torch"
             ) from exc
 
-        if self._settings.force_cpu:
-            self._device = "cpu"
-        elif torch.cuda.is_available():
-            self._device = f"cuda:{self._settings.cuda_device}"
-        else:
-            self._device = "cpu"
-            logger.warning("CUDA not available, using CPU for Qwen3")
+        try:
+            import transformers  # noqa: F401
+        except ImportError as exc:
+            raise ImportError(
+                "Qwen3 requires 'transformers'. Install with: uv add transformers"
+            ) from exc
 
+        self._device = self._determine_device(torch)
         model_name = self._settings.qwen3_model_name
-        logger.info("Loading Qwen3 model: %s on %s", model_name, self._device)
+        model_path = self._settings.qwen3_model_path
 
-        processor = AutoProcessor.from_pretrained(
-            model_name,
-            trust_remote_code=self._settings.trust_remote_code,
-        )
-        model = AutoModel.from_pretrained(
-            model_name,
-            trust_remote_code=self._settings.trust_remote_code,
-        )
+        self._processor, self._model = self._load_model(model_path, model_name)
 
-        if hasattr(model, "to"):
-            model = model.to(self._device)
-
-        self._processor = processor
-        self._model = model
+        if hasattr(self._model, "to"):
+            self._model = self._model.to(self._device)
 
         logger.info("Qwen3 model loaded on %s", self._device)
+
+    def _determine_device(self, torch: Any) -> str:
+        """Determine the device to use for model inference."""
+        if self._settings.force_cpu:
+            return "cpu"
+        if torch.cuda.is_available():
+            return f"cuda:{self._settings.cuda_device}"
+        logger.warning("CUDA not available, using CPU for Qwen3")
+        return "cpu"
+
+    def _load_model(
+        self, local_path: Path, hf_model_name: str
+    ) -> tuple[Any, Any]:
+        """Load model from local path or HuggingFace with fallback."""
+        from transformers import AutoModel, AutoProcessor
+
+        if local_path.exists():
+            logger.info("Attempting to load Qwen3 from local path: %s", local_path)
+            try:
+                return self._load_from_path(str(local_path), local_files_only=True)
+            except (OSError, ValueError) as e:
+                logger.info(
+                    "Local model at '%s' incomplete or corrupted. "
+                    "Falling back to HuggingFace. Error: %s",
+                    local_path,
+                    e,
+                )
+        else:
+            logger.info("Local model path not found: %s", local_path)
+
+        return self._load_from_huggingface(hf_model_name)
+
+    def _load_from_path(
+        self, path: str, local_files_only: bool = False
+    ) -> tuple[Any, Any]:
+        """Load processor and model from a path."""
+        from transformers import AutoModel, AutoProcessor
+
+        processor = AutoProcessor.from_pretrained(
+            path,
+            trust_remote_code=self._settings.trust_remote_code,
+            local_files_only=local_files_only,
+        )
+        model = AutoModel.from_pretrained(
+            path,
+            trust_remote_code=self._settings.trust_remote_code,
+            local_files_only=local_files_only,
+        )
+        return processor, model
+
+    def _load_from_huggingface(self, model_name: str) -> tuple[Any, Any]:
+        """Load model from HuggingFace Hub."""
+        logger.info("Loading Qwen3 from HuggingFace: %s", model_name)
+        try:
+            return self._load_from_path(model_name, local_files_only=False)
+        except Exception as e:
+            raise ModelError(
+                f"Failed to load Qwen3 model '{model_name}' from HuggingFace. "
+                f"Verify: 1) Network connection, 2) Model name is correct, "
+                f"3) HF_TOKEN environment variable set for private models. "
+                f"Original error: {e}",
+                model_name=model_name,
+            ) from e
 
     def _do_unload(self) -> None:
         self._model = None
