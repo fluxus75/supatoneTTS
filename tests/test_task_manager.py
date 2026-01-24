@@ -75,6 +75,7 @@ class TestTaskManager:
         assert completed.status == TaskStatus.COMPLETED
         assert completed.progress == 100
         assert completed.file_path == file_path
+        assert completed.request_data == {}
 
     def test_fail_task(
         self, task_manager: TaskManager, sample_request_data: dict
@@ -129,6 +130,7 @@ class TestTaskManager:
         with patch("src.services.task_manager.datetime") as mock_dt:
             mock_dt.now.return_value = old_time
             old_task = task_manager.create_task(sample_request_data)
+            task_manager.update_status(old_task.task_id, TaskStatus.COMPLETED)
 
         new_task = task_manager.create_task(sample_request_data)
 

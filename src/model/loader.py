@@ -193,34 +193,41 @@ class ModelLoader:
             except Exception as e:
                 raise ModelError(f"Failed to load TTS model: {e}") from e
 
-    def warm_up(self, text: str = "Hello") -> float:
-        """Warm up the model with a short synthesis.
-
-        Performs a short synthesis to initialize internal caches and JIT compilation.
-
-        Args:
-            text: Short text for warmup synthesis.
-
-        Returns:
-            Duration of the warmup synthesis in seconds.
-
-        Raises:
-            ModelError: If model is not loaded.
-        """
+    def warm_up(self, languages: list[str] | None = None) -> float:
+        """Warm up the model with short multi-language synthesis."""
         if self._tts is None:
             raise ModelError("Model not loaded. Call load() first.")
 
-        logger.info("Warming up TTS model...")
+        if languages is None:
+            languages = ["en", "ko"]
+
+        warmup_texts = {
+            "en": "Hello world",
+            "ko": "안녕하세요",
+            "es": "Hola mundo",
+            "pt": "Olá mundo",
+            "fr": "Bonjour monde",
+        }
+
+        logger.info("Warming up TTS model for languages: %s", languages)
         start_time = time.perf_counter()
 
-        try:
-            style = self.get_voice_style("F1")
-            self._tts(text, "en", style, total_step=2)
-        except Exception as e:
-            raise ModelError(f"Warmup failed: {e}") from e
+        style = self.get_voice_style("F1")
+
+        for lang in languages:
+            text = warmup_texts.get(lang, "Hello")
+            try:
+                self._tts(text, lang, style, total_step=2)
+                logger.debug("Warmed up language: %s", lang)
+            except Exception as e:
+                logger.warning("Warmup failed for language %s: %s", lang, e)
 
         duration = time.perf_counter() - start_time
-        logger.info(f"Warmup completed in {duration:.2f}s")
+        logger.info(
+            "Warmup completed in %.2fs for %d languages",
+            duration,
+            len(languages),
+        )
         return duration
 
     def unload(self) -> None:

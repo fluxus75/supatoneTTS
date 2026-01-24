@@ -35,6 +35,9 @@ class Settings(BaseSettings):
 
     # Cleanup settings
     temp_file_max_age_hours: int = 1
+    cleanup_interval_minutes: int = 30
+    max_tasks: int = 1000
+    cleanup_on_shutdown: bool = False
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

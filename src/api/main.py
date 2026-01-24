@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from contextlib import asynccontextmanager
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -40,6 +41,7 @@ from src.exceptions import (
     TextTooLongError,
 )
 from src.model.loader import get_model_loader
+from src.services.cleanup_scheduler import get_cleanup_scheduler
 from src.services.task_manager import TaskManager
 from src.tts.batch import BatchProgress, get_batch_synthesizer
 from src.tts.engine import SynthesisOptions, get_tts_engine
@@ -53,13 +55,6 @@ from src.utils.audio_converter import ConversionOptions
 
 logger = logging.getLogger(__name__)
 
-# Initialize application
-app = FastAPI(
-    title="Supertonic TTS Service",
-    description="Local TTS service using Supertonic-2 ONNX models",
-    version="0.1.0",
-)
-
 # Settings and singletons
 settings = get_settings()
 model_loader = get_model_loader()
@@ -68,7 +63,74 @@ batch_synthesizer = get_batch_synthesizer()
 audio_converter = get_audio_converter()
 text_processor = get_text_processor()
 task_manager = TaskManager()
+cleanup_scheduler = get_cleanup_scheduler(task_manager)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan: startup and shutdown handling."""
+    logger.info("Starting Supertonic TTS service...")
+
+    validation = model_loader.validate_system()
+
+    if not validation.onnx_files_exist:
+        raise RuntimeError(
+            f"Model files not found at {settings.model_path}. "
+            "Download models from https://huggingface.co/Supertone/supertonic-2"
+        )
+
+    if not validation.ffmpeg_available:
+        logger.warning(
+            "ffmpeg not found. MP3 conversion will not be available. "
+            "Install: sudo apt install ffmpeg"
+        )
+
+    logger.info("Loading TTS model...")
+    model_loader.load(auto_download=False)
+
+    logger.info("Warming up model...")
+    warmup_duration = model_loader.warm_up()
+    logger.info("Model warm-up completed in %.2fs", warmup_duration)
+
+    settings.output_dir.mkdir(parents=True, exist_ok=True)
+
+    await cleanup_scheduler.start()
+
+    logger.info("Supertonic TTS service started successfully")
+    logger.info("Available voices: %s", ", ".join(settings.available_voices[:6]))
+
+    yield
+
+    logger.info("Shutting down Supertonic TTS service...")
+
+    await cleanup_scheduler.stop()
+
+    pending = task_manager.list_tasks(status=TaskStatus.PROCESSING)
+    if pending:
+        logger.info(
+            "Server shutting down with %d tasks in progress. "
+            "FastAPI will wait for background tasks to complete.",
+            len(pending),
+        )
+
+    if settings.cleanup_on_shutdown:
+        from src.utils.file_utils import cleanup_old_files
+
+        cleanup_old_files(settings.output_dir, max_age_hours=0)
+        logger.info("Cleaned up all output files on shutdown")
+
+    model_loader.unload()
+
+    logger.info("Shutdown complete")
+
+
+# Initialize application
+app = FastAPI(
+    title="Supertonic TTS Service",
+    description="Local TTS service using Supertonic-2 ONNX models",
+    version="0.1.0",
+    lifespan=lifespan,
+)
 # Setup middlewares
 setup_middlewares(app)
 
@@ -87,57 +149,6 @@ def _validate_task_id(task_id: str) -> None:
     """
     if not UUID_PATTERN.match(task_id):
         raise HTTPException(status_code=400, detail="Invalid task ID format. Must be a UUID.")
-
-
-# ============================================================================
-# Lifecycle Events
-# ============================================================================
-
-
-@app.on_event("startup")
-async def startup_event() -> None:
-    """Application startup: validate system and load models."""
-    logger.info("Starting Supertonic TTS service...")
-
-    # Validate system
-    validation = model_loader.validate_system()
-
-    if not validation.onnx_files_exist:
-        raise RuntimeError(
-            f"Model files not found at {settings.model_path}. "
-            "Download models from https://huggingface.co/Supertone/supertonic-2"
-        )
-
-    if not validation.ffmpeg_available:
-        logger.warning(
-            "ffmpeg not found. MP3 conversion will not be available. "
-            "Install: sudo apt install ffmpeg"
-        )
-
-    # Load and warm up model
-    logger.info("Loading TTS model...")
-    model_loader.load(auto_download=False)
-
-    logger.info("Warming up model...")
-    warmup_duration = model_loader.warm_up()
-    logger.info("Model warm-up completed in %.2fs", warmup_duration)
-
-    # Ensure output directory exists
-    settings.output_dir.mkdir(parents=True, exist_ok=True)
-
-    logger.info("Supertonic TTS service started successfully")
-    logger.info("Available voices: %s", ", ".join(settings.available_voices[:6]))
-
-
-@app.on_event("shutdown")
-async def shutdown_event() -> None:
-    """Application shutdown: cleanup resources."""
-    logger.info("Shutting down Supertonic TTS service...")
-
-    # Note: Task manager doesn't need explicit cleanup
-    # Files will be cleaned up by periodic background task
-
-    logger.info("Shutdown complete")
 
 
 # ============================================================================
@@ -342,7 +353,7 @@ async def _process_async_synthesis(task_id: str, request: SynthesizeRequest) -> 
             result_path = output_files[0]
 
         # Mark task as completed
-        task_manager.complete_task(task_id, result_path)
+        task_manager.complete_task(task_id, result_path, tuple(output_files))
 
     except Exception as e:
         logger.exception("Async synthesis failed for task %s", task_id)

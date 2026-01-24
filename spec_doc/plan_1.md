@@ -66,7 +66,8 @@ supatoneTTS/
 │   │   └── middleware.py     # ✅ CORS, 요청 ID
 │   ├── services/
 │   │   ├── __init__.py
-│   │   └── task_manager.py   # ✅ Task 상태 관리
+│   │   ├── cleanup_scheduler.py # ✅ 주기적 정리 스케줄러 (Phase 6)
+│   │   └── task_manager.py   # ✅ Task 상태 관리 (정리/제한 포함)
 │   └── utils/
 │       ├── __init__.py
 │       ├── text_processor.py # ✅ 텍스트 분리
@@ -78,7 +79,7 @@ supatoneTTS/
 │   ├── index.html            # ✅ 웹 UI (한국어)
 │   ├── styles.css            # ✅ 반응형 스타일
 │   └── app.js                # ✅ 상태관리, API 연동
-├── tests/                    # ✅ 174개 테스트
+├── tests/                    # ✅ Phase 0-6 완료
 │   ├── __init__.py
 │   ├── conftest.py           # ✅ 테스트 픽스처
 │   ├── test_model_loader.py  # ✅ 24개 테스트
@@ -198,6 +199,31 @@ class SynthesizeRequest(BaseModel):
     pitch_shift: int = Field(0, ge=-12, le=12)
     total_steps: int = Field(2, ge=2, le=10)
     split_sentences: bool = True
+
+---
+
+## 개발 완료 현황 (Phase 6 반영)
+
+- Phase 0-5: ✅ 완료
+- Phase 6: ✅ 완료 (성능/리소스 최적화)
+  - 주기적 정리 스케줄러 추가 (`src/services/cleanup_scheduler.py`)
+  - Task 메모리 제한 및 완료 Task 정리 + 파일 연관 정리 (`src/services/task_manager.py`)
+  - 다국어 워밍업 적용 (기본: en, ko) (`src/model/loader.py`)
+  - Graceful shutdown에서 스케줄러 중지 + 선택적 파일 정리 (`src/api/main.py`)
+  - 설정값 추가 (`src/config.py`)
+    - `temp_file_max_age_hours` (기존)
+    - `cleanup_interval_minutes` (신규)
+    - `max_tasks` (신규)
+    - `cleanup_on_shutdown` (신규)
+  - 비동기 결과 파일 추적 저장 (output_files) 및 ZIP/단일 파일 정리 지원
+  - Task 완료 시 request_data 해제 (메모리 사용량 절감)
+  - 테스트 보강: TaskManager 완료/정리 동작 업데이트 (`tests/test_task_manager.py`)
+
+**Phase 6 환경 변수 예시:**
+```bash
+TTS_CLEANUP_INTERVAL_MINUTES=15
+TTS_MAX_TASKS=500
+TTS_CLEANUP_ON_SHUTDOWN=true
 ```
 
 ### 6. 에러 응답 형식
@@ -792,12 +818,12 @@ scheduler.start()
 5. ~~**완료**: Phase 3 오디오 변환 (MP3 변환, 비트레이트 옵션)~~ ✅
 6. ~~**완료**: Phase 4 API 서버 (FastAPI, 10개 엔드포인트)~~ ✅
 7. ~~**완료**: Phase 5 웹 UI (HTML/CSS/JS, v2.0.0 엔진 업그레이드)~~ ✅
-8. **다음**: Phase 6 최적화 (워밍업, 메모리, 임시 파일 정리)
+8. ~~**완료**: Phase 6 최적화 (워밍업, 메모리, 임시 파일 정리)~~ ✅
 
 ---
 
-**작성일**: 2026-01-22
-**버전**: 1.6
+**작성일**: 2026-01-24
+**버전**: 1.7
 **변경사항**:
 - v1.1: 아키텍처 검토 결과 반영 (Phase 0 추가, Sync/Async 전략, 보안, 로깅)
 - v1.2: Phase 0, Phase 1 구현 완료 (supertonic 패키지 사용, 61개 테스트 통과)
@@ -805,3 +831,4 @@ scheduler.start()
 - v1.4: Phase 3 구현 완료 (AudioConverter, WAV/MP3 변환, 비트레이트 옵션, TDD 142개 테스트)
 - v1.5: Phase 4 구현 완료 (FastAPI 앱, 10개 엔드포인트, Sync/Async 분기, TDD 174개 테스트)
 - v1.6: Phase 5 구현 완료 (웹 UI, TTS 엔진 v2.0.0 업그레이드, 한국어 발음 품질 수정, dead code 정리)
+- v1.7: Phase 6 구현 완료 (정리 스케줄러, 메모리/파일 정리, 다국어 워밍업, graceful shutdown, 설정 확장)
