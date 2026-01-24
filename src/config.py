@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     default_model: Literal["supertonic", "qwen3"] = "supertonic"
     qwen3_model_name: str = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
     exclusive_model_loading: bool = True
-    trust_remote_code: bool = True  # Required for Qwen3 custom architecture
+    trust_remote_code: bool = False  # SECURITY: Set to True only for trusted Qwen3 models
 
     # GPU settings
     cuda_device: int = 0

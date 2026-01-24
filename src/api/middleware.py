@@ -39,20 +39,20 @@ def setup_cors(app: FastAPI) -> None:
 
 
 class CSPRemovalMiddleware(BaseHTTPMiddleware):
-    """Middleware to remove restrictive CSP headers that block development.
+    """Middleware to remove restrictive CSP headers in development only.
 
     This middleware removes Content-Security-Policy headers that may be set by
     browser extensions or proxies during development. It ensures that the web UI
     can load and execute scripts normally.
 
-    In production, consider using a proper CSP configuration that allows required
-    resources while maintaining security.
+    WARNING: This middleware should ONLY be used in development environments.
+    In production, use proper CSP configuration for security.
     """
 
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Response]
     ) -> Response:
-        """Remove CSP headers from response.
+        """Remove CSP headers from response (development only).
 
         Args:
             request: Incoming HTTP request.
@@ -61,6 +61,13 @@ class CSPRemovalMiddleware(BaseHTTPMiddleware):
         Returns:
             HTTP response with CSP headers removed.
         """
+        import os
+
+        # SECURITY: Only remove CSP headers in development
+        if os.getenv("TTS_ENV", "development").lower() not in ("development", "dev"):
+            logger.warning("CSP removal middleware active in non-development environment")
+            return await call_next(request)
+
         response = await call_next(request)
 
         # Remove restrictive CSP headers that may be set by proxies/extensions
@@ -73,7 +80,7 @@ class CSPRemovalMiddleware(BaseHTTPMiddleware):
         for header in headers_to_remove:
             if header in response.headers:
                 del response.headers[header]
-                logger.debug("Removed CSP header: %s", header)
+                logger.debug("Removed CSP header (dev mode): %s", header)
 
         return response
 
