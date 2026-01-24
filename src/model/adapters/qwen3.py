@@ -137,14 +137,24 @@ class Qwen3Adapter(BaseTTSAdapter):
         """Load processor and model from a path."""
         from transformers import AutoModel, AutoProcessor
 
+        # Qwen3 uses custom architecture (qwen3_tts) which requires trust_remote_code=True
+        # This applies to both local and remote models
+        trust_code = self._settings.trust_remote_code or local_files_only
+
+        if local_files_only and not self._settings.trust_remote_code:
+            logger.warning(
+                "Loading Qwen3 model from local path requires trust_remote_code=True "
+                "for custom architecture support"
+            )
+
         processor = AutoProcessor.from_pretrained(
             path,
-            trust_remote_code=self._settings.trust_remote_code,
+            trust_remote_code=trust_code,
             local_files_only=local_files_only,
         )
         model = AutoModel.from_pretrained(
             path,
-            trust_remote_code=self._settings.trust_remote_code,
+            trust_remote_code=trust_code,
             local_files_only=local_files_only,
         )
         return processor, model
