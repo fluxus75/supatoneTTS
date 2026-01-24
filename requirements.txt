@@ -1,3 +1,18 @@
+# ⚠️ DEPRECATED (2026-01-24): Use pyproject.toml with uv instead
+#
+# This file is kept for backward compatibility only.
+#
+# To install dependencies, use:
+#   uv sync
+#
+# To install with Qwen3 GPU support:
+#   uv sync --extra qwen3
+#
+# To install all extras (dev + qwen3):
+#   uv sync --all-extras
+#
+# See spec_doc/MIGRATION_UV.md for more details.
+#
 # Web Framework
 fastapi==0.115.0
 uvicorn[standard]==0.34.0
