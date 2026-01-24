@@ -14,6 +14,13 @@ class AudioFormat(str, Enum):
     MP3 = "mp3"
 
 
+class TTSModel(str, Enum):
+    """Supported TTS model choices."""
+
+    SUPERTONIC = "supertonic"
+    QWEN3 = "qwen3"
+
+
 class TaskStatus(str, Enum):
     """Possible states for an async task."""
 
@@ -26,6 +33,10 @@ class TaskStatus(str, Enum):
 class SynthesizeRequest(BaseModel):
     """Request schema for TTS synthesis."""
 
+    model: TTSModel = Field(
+        default=TTSModel.SUPERTONIC,
+        description="TTS model selection",
+    )
     text: str = Field(
         ...,
         min_length=1,
@@ -36,9 +47,9 @@ class SynthesizeRequest(BaseModel):
         default="F1",
         description="Voice style to use (e.g., F1, M1)",
     )
-    language: Literal["ko", "en", "es", "pt", "fr"] = Field(
+    language: str = Field(
         default="ko",
-        description="Language code (ko, en, es, pt, fr)",
+        description="Language code (model-specific)",
     )
     format: AudioFormat = Field(
         default=AudioFormat.WAV,
@@ -63,6 +74,18 @@ class SynthesizeRequest(BaseModel):
     split_sentences: bool = Field(
         default=True,
         description="Split text by newlines into separate audio files",
+    )
+    reference_audio: str | None = Field(
+        default=None,
+        description="Reference audio for voice cloning (Base64)",
+    )
+    reference_text: str | None = Field(
+        default=None,
+        description="Reference audio transcript",
+    )
+    voice_description: str | None = Field(
+        default=None,
+        description="Voice description for voice design",
     )
 
     @field_validator("text")
@@ -159,3 +182,23 @@ class FormatsResponse(BaseModel):
 
     formats: list[str]
     default_format: str = "wav"
+
+
+class ModelInfoResponse(BaseModel):
+    """Response schema for model details."""
+
+    model: str
+    loaded: bool
+    requires_gpu: bool
+    supported_languages: list[str]
+    supported_voices: list[str]
+    supports_voice_cloning: bool
+    sample_rate: int
+
+
+class ModelsResponse(BaseModel):
+    """Response schema for model list."""
+
+    models: list[ModelInfoResponse]
+    active_model: str | None
+    default_model: str

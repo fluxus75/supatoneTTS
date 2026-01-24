@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 from contextlib import contextmanager
@@ -12,6 +13,8 @@ import re
 
 AVAILABLE_LANGS = ["en", "ko", "es", "pt", "fr"]
 
+logger = logging.getLogger(__name__)
+
 
 class UnicodeProcessor:
     def __init__(self, unicode_indexer_path: str):
@@ -19,7 +22,7 @@ class UnicodeProcessor:
             self.indexer = json.load(f)
 
     def _preprocess_text(self, text: str, lang: str) -> str:
-        # TODO: Need advanced normalizer for better performance
+        # Basic normalizer; advanced normalization can be added later.
         text = normalize("NFKD", text)
 
         # Remove emojis (wide Unicode range)
@@ -325,7 +328,7 @@ def load_text_to_speech(onnx_dir: str, use_gpu: bool = False) -> TextToSpeech:
         raise NotImplementedError("GPU mode is not fully tested")
     else:
         providers = ["CPUExecutionProvider"]
-        print("Using CPU for inference")
+        logger.info("Using CPU for inference")
     cfgs = load_cfgs(onnx_dir)
     dp_ort, text_enc_ort, vector_est_ort, vocoder_ort = load_onnx_all(
         onnx_dir, opts, providers
@@ -363,16 +366,16 @@ def load_voice_style(voice_style_paths: list[str], verbose: bool = False) -> Sty
         dp_style[i] = dp_data.reshape(dp_dims[1], dp_dims[2])
 
     if verbose:
-        print(f"Loaded {bsz} voice styles")
+        logger.info("Loaded %s voice styles", bsz)
     return Style(ttl_style, dp_style)
 
 
 @contextmanager
 def timer(name: str):
     start = time.time()
-    print(f"{name}...")
+    logger.info("%s...", name)
     yield
-    print(f"  -> {name} completed in {time.time() - start:.2f} sec")
+    logger.info("  -> %s completed in %.2f sec", name, time.time() - start)
 
 
 def sanitize_filename(text: str, max_len: int) -> str:

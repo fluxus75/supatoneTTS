@@ -10,6 +10,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from src.model.interfaces import ModelType
 from src.tts.engine import SynthesisOptions, SynthesisResult, get_tts_engine
 from src.utils.text_processor import get_text_processor
 
@@ -75,6 +76,7 @@ class BatchSynthesizer:
         self,
         sentences: list[str],
         options: SynthesisOptions,
+        model: ModelType | str | None = None,
         progress_callback: Callable[[BatchProgress], None] | None = None,
     ) -> BatchResult:
         """Synthesize multiple sentences sequentially.
@@ -82,6 +84,7 @@ class BatchSynthesizer:
         Args:
             sentences: List of sentences to synthesize.
             options: Synthesis options applied to all sentences.
+            model: Optional model selection override.
             progress_callback: Optional callback for progress updates.
                               Called after each sentence is completed.
 
@@ -104,7 +107,7 @@ class BatchSynthesizer:
         for idx, sentence in enumerate(sentences, start=1):
             logger.debug(f"Synthesizing sentence {idx}/{total}: {sentence[:30]}...")
 
-            result = self._engine.synthesize(sentence, options)
+            result = self._engine.synthesize(sentence, options, model=model)
             results.append(result)
             total_duration += result.duration_seconds
 
@@ -131,6 +134,7 @@ class BatchSynthesizer:
         text: str,
         options: SynthesisOptions,
         split: bool = True,
+        model: ModelType | str | None = None,
         progress_callback: Callable[[BatchProgress], None] | None = None,
     ) -> BatchResult:
         """Process and synthesize text with automatic sentence splitting.
@@ -139,6 +143,7 @@ class BatchSynthesizer:
             text: Input text (may contain multiple sentences).
             options: Synthesis options.
             split: If True, split by newlines. If False, treat as single sentence.
+            model: Optional model selection override.
             progress_callback: Optional progress callback.
 
         Returns:
@@ -159,6 +164,7 @@ class BatchSynthesizer:
         return self.synthesize_batch(
             sentences=list(processed.sentences),
             options=options,
+            model=model,
             progress_callback=progress_callback,
         )
 

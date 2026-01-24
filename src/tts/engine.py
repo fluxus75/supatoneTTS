@@ -8,47 +8,25 @@ validation, file output, and API schema integration.
 from __future__ import annotations
 
 import logging
-import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.api.schemas import SynthesizeRequest
 from src.config import get_settings
-from src.exceptions import InvalidVoiceError, ModelError, TextTooLongError
-from src.model.loader import get_model_loader
-
-if TYPE_CHECKING:
-    pass
+from src.exceptions import (
+    InvalidLanguageError,
+    InvalidVoiceError,
+    ModelError,
+    TextTooLongError,
+)
+from src.model.interfaces import ModelType, SynthesisParams, VoiceConfig
+from src.model.registry import get_model_registry
 
 logger = logging.getLogger(__name__)
-
-# Language code mapping
-LANGUAGE_MAP = {
-    "korean": "ko",
-    "english": "en",
-    "spanish": "es",
-    "portuguese": "pt",
-    "french": "fr",
-    "ko": "ko",
-    "en": "en",
-    "es": "es",
-    "pt": "pt",
-    "fr": "fr",
-}
-
-# Default speed by language (English sounds more natural at 1.05)
-DEFAULT_SPEED_BY_LANG = {
-    "en": 1.05,
-    "ko": 1.0,
-    "es": 1.0,
-    "pt": 1.0,
-    "fr": 1.0,
-}
 
 
 @dataclass(frozen=True)
@@ -60,7 +38,7 @@ class SynthesisOptions:
         speed: Speech speed multiplier (0.5-2.0, default 1.0).
         total_steps: Quality level for synthesis (2-15, default 5).
             Higher values produce better quality but take longer.
-        language: Language code (ko, en, es, pt, fr). Default is "ko".
+        language: Language code (model-specific). Default is "ko".
     """
 
     voice: str = "F1"
@@ -111,7 +89,7 @@ class TTSEngine:
 
     def __init__(self) -> None:
         """Initialize the TTS engine."""
-        self._loader = get_model_loader()
+        self._registry = get_model_registry()
         self._settings = get_settings()
 
     def _validate_text(self, text: str) -> str:
@@ -134,139 +112,66 @@ class TTSEngine:
 
         return text
 
-    def _validate_voice(self, voice: str) -> str:
-        """Validate voice style name.
-
-        Args:
-            voice: Voice style name to validate.
-
-        Returns:
-            Normalized voice name (uppercase).
-
-        Raises:
-            InvalidVoiceError: If voice is not available.
-        """
-        voice = voice.upper()
-        available = self._loader.available_voices
-
-        if voice not in available:
-            raise InvalidVoiceError(voice=voice, available_voices=available)
-
-        return voice
-
-    def _normalize_language(self, language: str) -> str:
-        """Normalize language code.
-
-        Args:
-            language: Language name or code.
-
-        Returns:
-            Two-letter language code.
-        """
-        lang_lower = language.lower()
-        return LANGUAGE_MAP.get(lang_lower, "ko")
-
-    def _normalize_volume(
-        self, audio: NDArray[np.float32], target_peak: float = 0.9
-    ) -> NDArray[np.float32]:
-        """Normalize audio volume to target peak amplitude.
-
-        The model outputs audio with low amplitude (~0.15).
-        This method normalizes to a target peak for better playback volume.
-
-        Args:
-            audio: Input audio array.
-            target_peak: Target peak amplitude (default 0.9 to avoid clipping).
-
-        Returns:
-            Volume-normalized audio array.
-        """
-        current_peak = np.max(np.abs(audio))
-        if current_peak > 0:
-            gain = target_peak / current_peak
-            audio = audio * gain
-        return audio
-
-    def synthesize(self, text: str, options: SynthesisOptions | None = None) -> SynthesisResult:
+    def synthesize(
+        self,
+        text: str,
+        options: SynthesisOptions | None = None,
+        model: ModelType | str | None = None,
+    ) -> SynthesisResult:
         """Synthesize text to audio.
 
         Args:
             text: Text to synthesize.
             options: Synthesis options (voice, speed, quality, language).
                     Uses defaults if not provided.
+            model: Model selection override.
 
         Returns:
             SynthesisResult containing audio data and metadata.
 
         Raises:
-            ModelError: If model is not loaded.
+            ModelError: If model activation or synthesis fails.
             TextTooLongError: If text exceeds maximum length.
             InvalidVoiceError: If voice style is not available.
+            InvalidLanguageError: If language is not supported.
         """
-        if not self._loader.is_loaded:
-            raise ModelError("TTS model not loaded. Call loader.load() first.")
-
         options = options or SynthesisOptions()
-
-        # Validate inputs
         text = self._validate_text(text)
-        voice = self._validate_voice(options.voice)
-        language = self._normalize_language(options.language)
-
-        # Apply language-specific default speed if user hasn't customized it
-        speed = options.speed
-        if speed == 1.0:  # Default value, apply language-specific default
-            speed = DEFAULT_SPEED_BY_LANG.get(language, 1.0)
-
-        logger.debug(
-            f"Synthesizing text ({len(text)} chars) with voice={voice}, "
-            f"lang={language}, speed={speed}, steps={options.total_steps}"
-        )
-
-        start_time = time.perf_counter()
 
         try:
-            tts = self._loader.get_tts()
-            style = self._loader.get_voice_style(voice)
+            if model is None:
+                model_type = ModelType(self._settings.default_model)
+            elif isinstance(model, str):
+                model_type = ModelType(model)
+            else:
+                model_type = model
 
-            # v2.0.0 API: tts(text, lang, style, total_step, speed)
-            audio, duration = tts(
+            adapter = self._registry.activate_model(model_type)
+
+            voice_config = VoiceConfig(
+                voice_id=options.voice,
+                display_name=options.voice,
+            )
+            params = SynthesisParams(
                 text=text,
-                lang=language,
-                style=style,
-                total_step=options.total_steps,
-                speed=speed,
+                language=options.language,
+                voice=voice_config,
+                speed=options.speed,
+                quality_steps=options.total_steps,
             )
-
-            # Audio from v2.0.0 is shape (1, samples), flatten to (samples,)
-            if audio.ndim == 2:
-                audio = audio.squeeze(0)
-
-            # Trim to actual duration
-            audio = audio[: int(tts.sample_rate * duration[0].item())]
-
-            # Normalize audio volume
-            audio = self._normalize_volume(audio)
-
-            actual_duration = len(audio) / tts.sample_rate
-            elapsed = time.perf_counter() - start_time
-
-            logger.info(
-                f"Synthesized {actual_duration:.2f}s audio in {elapsed:.2f}s "
-                f"(RTF: {elapsed/actual_duration:.2f}x)"
-            )
+            output = adapter.synthesize(params)
 
             return SynthesisResult(
-                audio_data=audio.astype(np.float32),
-                sample_rate=tts.sample_rate,
-                duration_seconds=actual_duration,
+                audio_data=output.audio_data.astype(np.float32),
+                sample_rate=output.sample_rate,
+                duration_seconds=output.duration_seconds,
                 file_path=None,
             )
 
-        except (InvalidVoiceError, TextTooLongError, ModelError):
+        except (InvalidVoiceError, InvalidLanguageError, TextTooLongError, ModelError):
             raise
-        except Exception as e:
-            raise ModelError(f"Synthesis failed: {e}") from e
+        except Exception as exc:
+            raise ModelError(f"Synthesis failed: {exc}") from exc
 
     def synthesize_to_file(
         self,
@@ -321,20 +226,15 @@ class TTSEngine:
 
         Returns:
             SynthesisResult containing synthesized audio.
-
-        Raises:
-            ModelError: If model is not loaded.
-            TextTooLongError: If text exceeds maximum length.
-            InvalidVoiceError: If voice style is not available.
         """
         options = SynthesisOptions(
             voice=request.voice,
             speed=request.speed,
-            total_steps=5,  # Default quality
+            total_steps=request.total_steps,
             language=request.language,
         )
 
-        return self.synthesize(request.text, options)
+        return self.synthesize(request.text, options, model=request.model.value)
 
     def synthesize_to_output_dir(
         self,

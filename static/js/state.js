@@ -1,0 +1,43 @@
+export const state = {
+    voices: [],
+    languages: [],
+    formats: [],
+    models: [],
+    text: '',
+    selectedFile: null,
+    options: {
+        model: 'supertonic',
+        voice: 'F1',
+        language: 'ko',
+        format: 'wav',
+        bitrate: 192,
+        speed: 1.0,
+        total_steps: 5,
+        split_sentences: true,
+    },
+    qwen3: {
+        referenceAudioFile: null,
+        referenceAudioBase64: null,
+        referenceText: '',
+        voiceDescription: '',
+    },
+    currentTaskId: null,
+    results: [],
+    isGenerating: false,
+    isHealthy: false,
+    currentAudio: null,
+    currentPlayingIndex: null,
+};
+
+export const LANGUAGE_NAMES = {
+    ko: '한국어',
+    en: '영어',
+    es: '스페인어',
+    pt: '포르투갈어',
+    fr: '프랑스어',
+    zh: '중국어',
+    ja: '일본어',
+    de: '독일어',
+    ru: '러시아어',
+    it: '이탈리아어',
+};

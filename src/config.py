@@ -27,11 +27,22 @@ class Settings(BaseSettings):
     voice_styles_path: Path = Path("assets/voice_styles")
     output_dir: Path = Path("output")
     logs_dir: Path = Path("logs")
+    qwen3_model_path: Path = Path("assets/qwen3")
 
     # Limits
     max_text_length: int = 5000
     max_sentences: int = 50
     max_file_size_kb: int = 100
+
+    # Multi-model settings
+    default_model: Literal["supertonic", "qwen3"] = "supertonic"
+    qwen3_model_name: str = "Qwen/Qwen3-TTS-0.6B-Base"
+    exclusive_model_loading: bool = True
+    trust_remote_code: bool = False
+
+    # GPU settings
+    cuda_device: int = 0
+    force_cpu: bool = False
 
     # Cleanup settings
     temp_file_max_age_hours: int = 1

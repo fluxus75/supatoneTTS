@@ -1,0 +1,107 @@
+Codemap Update Report
+=====================
+Date: 2026-01-24
+Version: 2.0.0 -> 2.1.0
+
+Summary
+-------
+Major update to reflect Multi-Model Support implementation (plan_2).
+
+Files Updated
+-------------
+1. docs/CODEMAPS/architecture.md
+   - Added Multi-Model Architecture section
+   - Added Adapter Pattern diagram
+   - Added Model Registry section
+   - Added Exclusive Loading flow
+   - Updated Directory Structure (adapters/, routes/)
+   - Added Model Comparison table
+   - Added new environment variables
+   - Updated singletons table
+
+2. docs/CODEMAPS/backend.md
+   - Added Model Routes section (NEW endpoints)
+   - Added Context Module section
+   - Added Model Registry section
+   - Added Adapters section
+   - Updated TTS Engine (registry-based)
+   - Updated Exception Hierarchy (InvalidLanguageError)
+   - Updated Request/Response flow diagram
+
+3. docs/CODEMAPS/frontend.md (NEW FILE)
+   - Complete Web UI documentation
+   - Modular JS structure
+   - State management
+   - API client
+   - Event handlers
+   - CSS structure
+
+4. docs/CODEMAPS/data.md
+   - Added TTSModel enum
+   - Added ModelType enum
+   - Added Interface dataclasses (ModelCapabilities, VoiceConfig, etc.)
+   - Added ModelInfoResponse, ModelsResponse schemas
+   - Added Qwen3-specific request fields
+   - Added new configuration fields
+   - Added InvalidLanguageError
+   - Added Model Capabilities by Type section
+
+5. docs/CODEMAPS/INDEX.md
+   - Updated version to 2.1.0
+   - Added frontend.md reference
+   - Updated API Endpoints (model routes)
+   - Added Supported Models table
+   - Added Architecture Highlights section
+   - Updated Generation Notes
+
+Change Statistics
+-----------------
+architecture.md:  155 -> 247 lines (+59%)
+backend.md:       224 -> 318 lines (+42%)
+frontend.md:      NEW (280 lines)
+data.md:          306 -> 465 lines (+52%)
+INDEX.md:          72 -> 149 lines (+107%)
+
+Total: ~60% content increase
+
+Key Architectural Changes
+-------------------------
+1. Multi-Model Support
+   - TTSModelProtocol interface
+   - BaseTTSAdapter abstract class
+   - SupertonicAdapter (ONNX/CPU)
+   - Qwen3Adapter (PyTorch/GPU)
+   - ModelRegistry singleton
+
+2. API Route Modularization
+   - routes/metadata.py
+   - routes/models.py (NEW)
+   - routes/synthesis.py
+   - routes/tasks.py
+
+3. Frontend Modularization
+   - static/js/ directory
+   - 8 separate modules
+
+4. New Endpoints
+   - GET /api/models
+   - POST /api/models/{model}/load
+   - POST /api/models/{model}/unload
+   - Model filtering on /api/voices, /api/languages
+
+5. New Configuration
+   - default_model
+   - qwen3_model_name
+   - exclusive_model_loading
+   - trust_remote_code
+   - cuda_device
+   - force_cpu
+
+Verification
+------------
+[x] architecture.md reflects current structure
+[x] backend.md documents all endpoints
+[x] frontend.md covers modular JS
+[x] data.md includes all schemas
+[x] INDEX.md provides quick reference
+[x] All (NEW) markers for v2.1.0 additions

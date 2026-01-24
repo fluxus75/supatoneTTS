@@ -1,10 +1,12 @@
 # Backend Codemap
 
-**Last Updated:** 2025-01-24
+**Last Updated:** 2026-01-24
 **Entry Point:** `src/api/main.py`
 **Framework:** FastAPI 0.115+
 
 ## API Routes
+
+### Metadata Routes (`routes/metadata.py`)
 
 | Method | Endpoint | Handler | Response |
 |--------|----------|---------|----------|
@@ -12,8 +14,26 @@
 | GET | /api/voices | `list_voices` | VoicesResponse |
 | GET | /api/languages | `list_languages` | LanguagesResponse |
 | GET | /api/formats | `list_formats` | FormatsResponse |
+
+### Model Routes (`routes/models.py`) - NEW
+
+| Method | Endpoint | Handler | Response |
+|--------|----------|---------|----------|
+| GET | /api/models | `list_models` | ModelsResponse |
+| POST | /api/models/{model}/load | `load_model` | dict |
+| POST | /api/models/{model}/unload | `unload_model` | dict |
+
+### Synthesis Routes (`routes/synthesis.py`)
+
+| Method | Endpoint | Handler | Response |
+|--------|----------|---------|----------|
 | POST | /api/synthesize | `synthesize_text` | SyncResponse / AsyncResponse |
 | POST | /api/synthesize/file | `synthesize_file` | AsyncResponse |
+
+### Task Routes (`routes/tasks.py`)
+
+| Method | Endpoint | Handler | Response |
+|--------|----------|---------|----------|
 | GET | /api/status/{task_id} | `get_task_status` | TaskStatusResponse |
 | GET | /api/download/{task_id} | `download_task_result` | FileResponse |
 | GET | /api/download/{task_id}/zip | `download_task_result_zip` | FileResponse |
@@ -25,25 +45,21 @@
                     |  FastAPI App   |
                     +-------+--------+
                             |
-     +----------------------+----------------------+
-     |                      |                      |
-+----v----+          +------v------+        +------v------+
-| Metadata|          | Synthesis   |        | Task Mgmt   |
-| Routes  |          | Routes      |        | Routes      |
-+---------+          +------+------+        +------+------+
-                            |                      |
-              +-------------+-------------+        |
-              |             |             |        |
-        +-----v-----+ +-----v-----+ +-----v-----+  |
-        | Sync Mode | | Async Mode| | Background|  |
-        | (short)   | | (long)    | | Task      |  |
-        +-----------+ +-----+-----+ +-----+-----+  |
-                            |             |        |
-                            +------+------+--------+
-                                   |
-                            +------v------+
-                            | TaskManager |
-                            +-------------+
+     +----------+-----------+-----------+----------+
+     |          |           |           |          |
++----v----+ +---v---+ +-----v-----+ +---v---+ +----v----+
+| Metadata| | Models| | Synthesis | | Tasks | | Static  |
+| Routes  | | Routes| | Routes    | | Routes| | Files   |
++---------+ +---+---+ +-----+-----+ +---+---+ +---------+
+                |           |           |
+                v           v           v
+         +------+-----+-----+-----+-----+------+
+         |                                     |
+    +----v----+                          +-----v-----+
+    | Registry|                          | Task      |
+    | (model  |                          | Manager   |
+    | select) |                          | (async)   |
+    +---------+                          +-----------+
 ```
 
 ## Middleware Stack
@@ -67,30 +83,62 @@ Request --> RequestIDMiddleware --> CORSMiddleware --> Route Handler
 - Headers: Content-Type, X-Request-ID
 - Credentials: disabled
 
+## Context Module (`api/context.py`) - NEW
+
+Shared singleton instances for route handlers:
+
+```python
+settings = get_settings()
+model_registry = get_model_registry()
+tts_engine = get_tts_engine()
+batch_synthesizer = get_batch_synthesizer()
+audio_converter = get_audio_converter()
+text_processor = get_text_processor()
+task_manager = TaskManager()
+cleanup_scheduler = get_cleanup_scheduler(task_manager)
+```
+
 ## TTS Engine (`src/tts/engine.py`)
 
-### TTSEngine Class
+### TTSEngine Class (Registry-based)
+
 ```python
 TTSEngine
-  +-- synthesize(text, options) -> SynthesisResult
+  +-- synthesize(text, options, model?) -> SynthesisResult
   +-- synthesize_to_file(text, path, options) -> SynthesisResult
   +-- synthesize_from_request(request) -> SynthesisResult
   +-- synthesize_to_output_dir(text, options, filename) -> SynthesisResult
 ```
 
+### Model Selection in Engine
+
+```python
+def synthesize(self, text, options, model=None):
+    # Default to settings.default_model
+    model_type = model or ModelType(self._settings.default_model)
+
+    # Activate via registry (handles exclusive loading)
+    adapter = self._registry.activate_model(model_type)
+
+    # Delegate to adapter
+    return adapter.synthesize(params)
+```
+
 ### SynthesisOptions
+
 | Field | Type | Default | Range |
 |-------|------|---------|-------|
-| voice | str | "F1" | M1-M3, F1-F3 |
+| voice | str | "F1" | model-specific |
 | speed | float | 1.0 | 0.5-2.0 |
 | total_steps | int | 5 | 2-15 |
-| language | str | "ko" | ko, en, es, pt, fr |
+| language | str | "ko" | model-specific |
 
 ### SynthesisResult
+
 | Field | Type | Description |
 |-------|------|-------------|
 | audio_data | NDArray[float32] | Raw samples |
-| sample_rate | int | 44100 Hz |
+| sample_rate | int | Model-specific (44100/24000) |
 | duration_seconds | float | Audio length |
 | file_path | Path | None | Output file |
 
@@ -98,45 +146,84 @@ TTSEngine
 
 ```python
 BatchSynthesizer
-  +-- synthesize_batch(sentences, options, callback) -> BatchResult
-  +-- synthesize_text(text, options, split, callback) -> BatchResult
+  +-- synthesize_batch(sentences, options, model?, callback) -> BatchResult
+  +-- synthesize_text(text, options, split, model?, callback) -> BatchResult
 ```
 
 ### BatchProgress (callback param)
+
 | Field | Type |
 |-------|------|
 | current | int |
 | total | int |
 | completed_results | tuple[SynthesisResult] |
 
-## Model Loader (`src/model/loader.py`)
+## Model Registry (`src/model/registry.py`) - NEW
 
-### ModelLoader (Singleton, Thread-safe)
+### ModelRegistry (Singleton, Thread-safe)
+
 ```python
-ModelLoader
-  +-- validate_system() -> SystemValidation
-  +-- load(auto_download) -> None
-  +-- warm_up(languages) -> float
-  +-- unload() -> None
-  +-- get_tts() -> TextToSpeech
-  +-- get_voice_style(name) -> Style
-  +-- is_loaded: bool
-  +-- sample_rate: int
-  +-- available_voices: list[str]
+ModelRegistry
+  +-- _adapters: dict[ModelType, BaseTTSAdapter]
+  +-- _active_model: ModelType | None
+  +-- active_model: property
+  +-- get_available_models() -> list[ModelType]
+  +-- get_adapter(model_type) -> BaseTTSAdapter
+  +-- activate_model(model_type, exclusive?) -> BaseTTSAdapter
+  +-- deactivate_model(model_type) -> None
+  +-- set_adapters(adapters) -> None  # for testing
 ```
 
-### SystemValidation
-| Field | Type |
-|-------|------|
-| ffmpeg_available | bool |
-| model_path_exists | bool |
-| onnx_files_exist | bool |
-| available_voices | tuple[str] |
-| errors | tuple[str] |
+### Exclusive Loading Mode
+
+When `exclusive=True` (default from settings):
+1. Check if different model is active
+2. Unload previous model
+3. Load new model
+4. Set as active
+
+## Adapters (`src/model/adapters/`)
+
+### BaseTTSAdapter (Abstract)
+
+```python
+class BaseTTSAdapter(ABC):
+    capabilities: ModelCapabilities
+    is_loaded: bool
+
+    def load() -> None
+    def unload() -> None
+    def synthesize(params: SynthesisParams) -> SynthesisOutput
+    def get_voices() -> tuple[VoiceConfig, ...]
+
+    # Template methods
+    @abstractmethod
+    def _do_load() -> None
+    @abstractmethod
+    def _do_unload() -> None
+    @abstractmethod
+    def _do_synthesize(params) -> SynthesisOutput
+```
+
+### SupertonicAdapter
+
+- Wraps `onnx_tts.py` functions
+- CPU-only, ONNX Runtime
+- 5 languages, 44100Hz
+- Voice styles from JSON files
+
+### Qwen3Adapter
+
+- Uses transformers AutoModel
+- GPU preferred (CUDA)
+- 10 languages, 24000Hz
+- Voice cloning support
+- Optional dependency (ImportError handled)
 
 ## Task Manager (`src/services/task_manager.py`)
 
 ### Task State Machine
+
 ```
 PENDING --> PROCESSING --> COMPLETED
                 |
@@ -144,6 +231,7 @@ PENDING --> PROCESSING --> COMPLETED
 ```
 
 ### TaskManager Methods
+
 | Method | Description |
 |--------|-------------|
 | `create_task(request_data)` | Create new task |
@@ -170,12 +258,14 @@ PENDING --> PROCESSING --> COMPLETED
 ## Audio Converter (`src/utils/audio_converter.py`)
 
 ### Supported Formats
+
 | Format | Bitrate | Dependencies |
 |--------|---------|--------------|
 | WAV | N/A | soundfile |
 | MP3 | 128/192/320 kbps | pydub + ffmpeg |
 
 ### AudioConverter Methods
+
 | Method | Input | Output |
 |--------|-------|--------|
 | `convert(audio, rate, path, opts)` | NDArray | file |
@@ -185,23 +275,24 @@ PENDING --> PROCESSING --> COMPLETED
 
 ### Startup
 1. Validate system requirements
-2. Load TTS model
-3. Warm up model (ko, en)
-4. Create output directory
-5. Start cleanup scheduler
+2. Activate default model via registry
+3. Create output directory
+4. Start cleanup scheduler
 
 ### Shutdown
 1. Stop cleanup scheduler
 2. Wait for pending tasks (optional)
 3. Cleanup output files (if configured)
-4. Unload model
+4. Deactivate active model
 
 ## Error Handling
 
 ### Exception Hierarchy
+
 ```
 TTSBaseError
   +-- InvalidVoiceError
+  +-- InvalidLanguageError (NEW)
   +-- TextTooLongError
   +-- TooManySentencesError
   +-- TaskNotFoundError
@@ -210,9 +301,11 @@ TTSBaseError
 ```
 
 ### HTTP Status Mapping
+
 | Exception | Status |
 |-----------|--------|
 | InvalidVoiceError | 400 |
+| InvalidLanguageError | 400 |
 | TextTooLongError | 400 |
 | TaskNotFoundError | 404 |
 | ModelError | 500 |
@@ -220,4 +313,5 @@ TTSBaseError
 ## Related Codemaps
 
 - [Architecture](architecture.md) - System overview
+- [Frontend](frontend.md) - Web UI
 - [Data Models](data.md) - Schema details

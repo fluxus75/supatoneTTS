@@ -27,6 +27,16 @@ class InvalidVoiceError(TTSBaseError):
         )
 
 
+class InvalidLanguageError(TTSBaseError):
+    """Raised when an invalid language is requested."""
+
+    def __init__(self, language: str, available_languages: list[str]) -> None:
+        super().__init__(
+            message=f"Invalid language: {language}",
+            details={"language": language, "available_languages": available_languages},
+        )
+
+
 class TextTooLongError(TTSBaseError):
     """Raised when input text exceeds maximum length."""
 
