@@ -35,8 +35,10 @@ def mock_loader() -> Generator[MagicMock, None, None]:
 
         mock_tts = MagicMock()
         mock_tts.sample_rate = 44100
-        mock_tts.voice_style_names = ["F1", "F2", "M1", "M2"]
         mock_loader.get_tts.return_value = mock_tts
+
+        mock_style = MagicMock()
+        mock_loader.get_voice_style.return_value = mock_style
 
         mock_get_loader.return_value = mock_loader
         yield mock_loader
@@ -195,23 +197,19 @@ class TestTTSEngineSynthesize:
         self, mock_loader: MagicMock, mock_settings: MagicMock
     ) -> None:
         """synthesize uses default options when not provided."""
-        # Setup mock TTS
         mock_tts = mock_loader.get_tts.return_value
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
-
-        # Return 2D audio array as supertonic does
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         engine = TTSEngine()
         result = engine.synthesize("Hello")
 
-        mock_tts.get_voice_style.assert_called_once_with("F1")
-        mock_tts.synthesize.assert_called_once()
-        call_kwargs = mock_tts.synthesize.call_args.kwargs
+        mock_loader.get_voice_style.assert_called_once_with("F1")
+        mock_tts.assert_called_once()
+        call_kwargs = mock_tts.call_args.kwargs
         assert call_kwargs["speed"] == 1.0
-        assert call_kwargs["total_steps"] == 5
+        assert call_kwargs["total_step"] == 5
 
         assert isinstance(result, SynthesisResult)
         assert result.audio_data.ndim == 1  # Should be flattened
@@ -221,20 +219,19 @@ class TestTTSEngineSynthesize:
     ) -> None:
         """synthesize uses provided options."""
         mock_tts = mock_loader.get_tts.return_value
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         engine = TTSEngine()
         options = SynthesisOptions(voice="M1", speed=1.5, total_steps=10)
         engine.synthesize("Hello", options)
 
-        mock_tts.get_voice_style.assert_called_once_with("M1")
-        call_kwargs = mock_tts.synthesize.call_args.kwargs
+        mock_loader.get_voice_style.assert_called_once_with("M1")
+        call_kwargs = mock_tts.call_args.kwargs
         assert call_kwargs["speed"] == 1.5
-        assert call_kwargs["total_steps"] == 10
+        assert call_kwargs["total_step"] == 10
 
     def test_synthesize_returns_correct_result(
         self, mock_loader: MagicMock, mock_settings: MagicMock
@@ -242,13 +239,12 @@ class TestTTSEngineSynthesize:
         """synthesize returns correct SynthesisResult."""
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         # 2 seconds of audio
         samples = 44100 * 2
         mock_audio = np.random.randn(1, samples).astype(np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([2.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         engine = TTSEngine()
         result = engine.synthesize("Hello")
@@ -288,18 +284,18 @@ class TestTTSEngineSynthesizeToFile:
         """synthesize_to_file creates output file."""
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         output_path = temp_dir / "test_output.wav"
         engine = TTSEngine()
-        result = engine.synthesize_to_file("Hello", output_path)
+        with patch("soundfile.write") as mock_write:
+            result = engine.synthesize_to_file("Hello", output_path)
 
         assert result.file_path == output_path
-        mock_tts.save_audio.assert_called_once()
+        mock_write.assert_called_once()
 
     def test_synthesize_to_file_creates_parent_dirs(
         self, mock_loader: MagicMock, mock_settings: MagicMock, temp_dir: Path
@@ -307,17 +303,18 @@ class TestTTSEngineSynthesizeToFile:
         """synthesize_to_file creates parent directories."""
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         output_path = temp_dir / "nested" / "dirs" / "test.wav"
         engine = TTSEngine()
-        engine.synthesize_to_file("Hello", output_path)
+        with patch("soundfile.write") as mock_write:
+            engine.synthesize_to_file("Hello", output_path)
 
         assert output_path.parent.exists()
+        mock_write.assert_called_once()
 
     def test_synthesize_to_file_accepts_string_path(
         self, mock_loader: MagicMock, mock_settings: MagicMock, temp_dir: Path
@@ -325,17 +322,18 @@ class TestTTSEngineSynthesizeToFile:
         """synthesize_to_file accepts string path."""
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         output_path = str(temp_dir / "test.wav")
         engine = TTSEngine()
-        result = engine.synthesize_to_file("Hello", output_path)
+        with patch("soundfile.write") as mock_write:
+            result = engine.synthesize_to_file("Hello", output_path)
 
         assert result.file_path == Path(output_path)
+        mock_write.assert_called_once()
 
 
 class TestTTSEngineSynthesizeFromRequest:
@@ -347,11 +345,10 @@ class TestTTSEngineSynthesizeFromRequest:
         """synthesize_from_request handles API request."""
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         request = SynthesizeRequest(
             text="Hello, world!",
@@ -362,8 +359,8 @@ class TestTTSEngineSynthesizeFromRequest:
         engine = TTSEngine()
         result = engine.synthesize_from_request(request)
 
-        mock_tts.get_voice_style.assert_called_once_with("M1")
-        call_kwargs = mock_tts.synthesize.call_args.kwargs
+        mock_loader.get_voice_style.assert_called_once_with("M1")
+        call_kwargs = mock_tts.call_args.kwargs
         assert call_kwargs["speed"] == 1.2
         assert isinstance(result, SynthesisResult)
 
@@ -379,14 +376,14 @@ class TestTTSEngineSynthesizeToOutputDir:
 
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         engine = TTSEngine()
-        result = engine.synthesize_to_output_dir("Hello")
+        with patch("soundfile.write"):
+            result = engine.synthesize_to_output_dir("Hello")
 
         assert result.file_path is not None
         assert result.file_path.parent == temp_dir
@@ -401,14 +398,14 @@ class TestTTSEngineSynthesizeToOutputDir:
 
         mock_tts = mock_loader.get_tts.return_value
         mock_tts.sample_rate = 44100
-        mock_style = MagicMock()
-        mock_tts.get_voice_style.return_value = mock_style
 
         mock_audio = np.zeros((1, 44100), dtype=np.float32)
-        mock_tts.synthesize.return_value = (mock_audio, None)
+        mock_duration = np.array([1.0])
+        mock_tts.return_value = (mock_audio, mock_duration)
 
         engine = TTSEngine()
-        result = engine.synthesize_to_output_dir("Hello", filename="my_audio")
+        with patch("soundfile.write"):
+            result = engine.synthesize_to_output_dir("Hello", filename="my_audio")
 
         assert result.file_path == temp_dir / "my_audio.wav"
 

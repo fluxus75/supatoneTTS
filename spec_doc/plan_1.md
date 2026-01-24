@@ -218,6 +218,9 @@ class SynthesizeRequest(BaseModel):
   - 비동기 결과 파일 추적 저장 (output_files) 및 ZIP/단일 파일 정리 지원
   - Task 완료 시 request_data 해제 (메모리 사용량 절감)
   - 테스트 보강: TaskManager 완료/정리 동작 업데이트 (`tests/test_task_manager.py`)
+- 테스트 수정 완료: v2.0.0 API 변경 대응
+  - `tests/test_model_loader.py` mock 대상 업데이트
+  - `tests/test_tts_engine.py` 호출/반환값 mock 업데이트
 
 **Phase 6 환경 변수 예시:**
 ```bash

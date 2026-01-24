@@ -223,107 +223,139 @@ class TestModelLoaderValidateSystem:
 class TestModelLoaderLoadUnload:
     """Tests for ModelLoader.load and unload methods."""
 
-    def test_load_raises_when_supertonic_not_installed(self, temp_dir: Path) -> None:
-        """load raises ModelError when supertonic import fails."""
+    def test_load_raises_when_onnx_module_fails(self, temp_dir: Path) -> None:
+        """load raises ModelError when ONNX module fails."""
+        model_path = temp_dir / "model"
+        model_path.mkdir()
+
+        voice_styles_path = temp_dir / "voice_styles"
+        voice_styles_path.mkdir()
         with patch("src.model.loader.get_settings") as mock_get_settings:
             mock_settings = MagicMock()
-            mock_settings.model_path = temp_dir / "model"
+            mock_settings.model_path = model_path
+            mock_settings.voice_styles_path = voice_styles_path
             mock_get_settings.return_value = mock_settings
 
             loader = get_model_loader()
 
-            with patch.dict("sys.modules", {"supertonic": None}):
-                with patch("builtins.__import__", side_effect=ImportError("No module")):
-                    with pytest.raises(ModelError) as exc_info:
-                        loader.load()
+            with patch(
+                "src.model.onnx_tts.load_text_to_speech",
+                side_effect=Exception("ONNX Runtime error"),
+            ):
+                with pytest.raises(ModelError) as exc_info:
+                    loader.load()
 
-                    assert "supertonic" in str(exc_info.value).lower()
+                assert "failed to load" in str(exc_info.value).lower()
 
     def test_load_raises_when_files_not_found(self, temp_dir: Path) -> None:
         """load raises ModelError when model files not found."""
         model_path = temp_dir / "model"
         model_path.mkdir()
+        voice_styles_path = temp_dir / "voice_styles"
+        voice_styles_path.mkdir()
 
         with patch("src.model.loader.get_settings") as mock_get_settings:
             mock_settings = MagicMock()
             mock_settings.model_path = model_path
+            mock_settings.voice_styles_path = voice_styles_path
             mock_get_settings.return_value = mock_settings
 
             loader = get_model_loader()
 
-            mock_tts_class = MagicMock()
-            mock_tts_class.side_effect = FileNotFoundError("Model not found")
+            with patch(
+                "src.model.onnx_tts.load_text_to_speech",
+                side_effect=FileNotFoundError("Model not found"),
+            ):
+                with pytest.raises(ModelError) as exc_info:
+                    loader.load()
 
-            with patch.object(loader, "_tts", None):
-                with patch(
-                    "src.model.loader.TTS", mock_tts_class, create=True
-                ):
-                    with pytest.raises(ModelError) as exc_info:
-                        loader.load()
-
-                    assert "not found" in str(exc_info.value).lower()
+                assert "not found" in str(exc_info.value).lower()
 
     def test_load_success_with_mock(self, temp_dir: Path) -> None:
         """load succeeds with mocked TTS."""
         model_path = temp_dir / "model"
         model_path.mkdir()
+        onnx_dir = model_path / "onnx"
+        onnx_dir.mkdir()
 
         with patch("src.model.loader.get_settings") as mock_get_settings:
             mock_settings = MagicMock()
             mock_settings.model_path = model_path
+            voice_styles_path = temp_dir / "voice_styles"
+            voice_styles_path.mkdir()
+            (voice_styles_path / "F1.json").write_text("{}")
+            (voice_styles_path / "M1.json").write_text("{}")
+            mock_settings.voice_styles_path = voice_styles_path
             mock_get_settings.return_value = mock_settings
 
             loader = get_model_loader()
 
             mock_tts = MagicMock()
             mock_tts.sample_rate = 44100
-            mock_tts.voice_style_names = ["F1", "M1"]
+            mock_style = MagicMock()
 
-            with patch("supertonic.TTS", return_value=mock_tts):
-                loader.load()
+            with patch("src.model.onnx_tts.load_text_to_speech", return_value=mock_tts):
+                with patch("src.model.onnx_tts.load_voice_style", return_value=mock_style):
+                    loader.load()
 
-                assert loader.is_loaded is True
-                assert loader.sample_rate == 44100
-                assert loader.available_voices == ["F1", "M1"]
+                    assert loader.is_loaded is True
+                    assert loader.sample_rate == 44100
+                    assert set(loader.available_voices) == {"F1", "M1"}
 
     def test_load_idempotent(self, temp_dir: Path) -> None:
         """Calling load multiple times is safe."""
+        model_path = temp_dir / "model"
+        model_path.mkdir()
+        voice_styles_path = temp_dir / "voice_styles"
+        voice_styles_path.mkdir()
+        (voice_styles_path / "F1.json").write_text("{}")
         with patch("src.model.loader.get_settings") as mock_get_settings:
             mock_settings = MagicMock()
-            mock_settings.model_path = temp_dir
+            mock_settings.model_path = model_path
+            mock_settings.voice_styles_path = voice_styles_path
             mock_get_settings.return_value = mock_settings
 
             loader = get_model_loader()
 
             mock_tts = MagicMock()
             mock_tts.sample_rate = 44100
-            mock_tts.voice_style_names = ["F1"]
+            mock_style = MagicMock()
 
-            with patch("supertonic.TTS", return_value=mock_tts) as mock_tts_class:
-                loader.load()
-                loader.load()  # Should not raise or create new instance
+            with patch(
+                "src.model.onnx_tts.load_text_to_speech", return_value=mock_tts
+            ) as mock_load_tts:
+                with patch("src.model.onnx_tts.load_voice_style", return_value=mock_style):
+                    loader.load()
+                    loader.load()  # Should not raise or create new instance
 
-                mock_tts_class.assert_called_once()
+                    mock_load_tts.assert_called_once()
 
     def test_unload_clears_model(self, temp_dir: Path) -> None:
         """unload clears the loaded model."""
+        model_path = temp_dir / "model"
+        model_path.mkdir()
+        voice_styles_path = temp_dir / "voice_styles"
+        voice_styles_path.mkdir()
+        (voice_styles_path / "F1.json").write_text("{}")
         with patch("src.model.loader.get_settings") as mock_get_settings:
             mock_settings = MagicMock()
-            mock_settings.model_path = temp_dir
+            mock_settings.model_path = model_path
+            mock_settings.voice_styles_path = voice_styles_path
             mock_get_settings.return_value = mock_settings
 
             loader = get_model_loader()
 
             mock_tts = MagicMock()
             mock_tts.sample_rate = 44100
-            mock_tts.voice_style_names = ["F1"]
+            mock_style = MagicMock()
 
-            with patch("supertonic.TTS", return_value=mock_tts):
-                loader.load()
-                assert loader.is_loaded is True
+            with patch("src.model.onnx_tts.load_text_to_speech", return_value=mock_tts):
+                with patch("src.model.onnx_tts.load_voice_style", return_value=mock_style):
+                    loader.load()
+                    assert loader.is_loaded is True
 
-                loader.unload()
-                assert loader.is_loaded is False
+                    loader.unload()
+                    assert loader.is_loaded is False
 
 
 class TestModelLoaderGetTTS:
@@ -363,9 +395,15 @@ class TestModelLoaderWarmup:
 
     def test_warmup_returns_duration(self, temp_dir: Path) -> None:
         """warm_up returns synthesis duration."""
+        model_path = temp_dir / "model"
+        model_path.mkdir()
+        voice_styles_path = temp_dir / "voice_styles"
+        voice_styles_path.mkdir()
+        (voice_styles_path / "F1.json").write_text("{}")
         with patch("src.model.loader.get_settings") as mock_get_settings:
             mock_settings = MagicMock()
-            mock_settings.model_path = temp_dir
+            mock_settings.model_path = model_path
+            mock_settings.voice_styles_path = voice_styles_path
             mock_get_settings.return_value = mock_settings
 
             loader = get_model_loader()
@@ -373,15 +411,13 @@ class TestModelLoaderWarmup:
             mock_style = MagicMock()
             mock_tts = MagicMock()
             mock_tts.sample_rate = 44100
-            mock_tts.voice_style_names = ["F1"]
-            mock_tts.get_voice_style.return_value = mock_style
-            mock_tts.synthesize.return_value = (MagicMock(), MagicMock())
+            mock_tts.return_value = (MagicMock(), MagicMock())
 
-            with patch("supertonic.TTS", return_value=mock_tts):
-                loader.load()
-                duration = loader.warm_up()
+            with patch("src.model.onnx_tts.load_text_to_speech", return_value=mock_tts):
+                with patch("src.model.onnx_tts.load_voice_style", return_value=mock_style):
+                    loader.load()
+                    duration = loader.warm_up()
 
-                assert isinstance(duration, float)
-                assert duration >= 0
-                mock_tts.get_voice_style.assert_called_once_with("F1")
-                mock_tts.synthesize.assert_called_once()
+                    assert isinstance(duration, float)
+                    assert duration >= 0
+                    assert mock_tts.call_count >= 1
