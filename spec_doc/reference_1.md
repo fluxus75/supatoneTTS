@@ -575,23 +575,24 @@ def test_voice_styles(tts_engine):
 #### 6.1 Docker 설정
 ```dockerfile
 # Dockerfile
-FROM python:3.9-slim
+FROM python:3.12-slim
 
 WORKDIR /app
 
-# 의존성 설치
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# uv 설치
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# 앱 코드 복사
-COPY src/ ./src/
-COPY assets/ ./assets/
+# 프로젝트 파일 복사
+COPY . .
+
+# 의존성 설치
+RUN ~/.local/bin/uv sync --frozen
 
 # 포트 노출
 EXPOSE 8000
 
 # 실행
-CMD ["python", "-m", "src.api.main"]
+CMD [".venv/bin/python", "-m", "src.api.main"]
 ```
 
 #### 6.2 배포 환경 고려사항

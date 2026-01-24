@@ -44,35 +44,20 @@
  uv venv --python 3.12 .venv                                                                        
  source .venv/bin/activate                                                                          
                                                                                                     
- 4. requirements.txt 생성 및 설치                                                                   
+ 4. 의존성 설치 (uv 기반)                                                                   
                                                                                                     
- 파일: /home/yoon/works/supatoneTTS/requirements.txt                                                
- # Web Framework                                                                                    
- fastapi==0.115.0                                                                                   
- uvicorn[standard]==0.34.0                                                                          
- python-multipart==0.0.18                                                                           
-                                                                                                    
- # ONNX Runtime                                                                                     
- onnxruntime==1.20.0                                                                                
-                                                                                                    
- # Audio Processing                                                                                 
- soundfile==0.12.1                                                                                  
- numpy>=1.24.0,<2.0.0                                                                               
- pydub==0.25.1                                                                                      
- aiofiles==24.1.0                                                                                   
-                                                                                                    
- # Configuration                                                                                    
- pydantic-settings==2.6.0                                                                           
-                                                                                                    
- # Scheduling                                                                                       
- apscheduler==3.10.4                                                                                
-                                                                                                    
- # Testing                                                                                          
- pytest==8.3.0                                                                                      
- pytest-asyncio==0.24.0                                                                             
- httpx==0.28.0                                                                                      
-                                                                                                    
- uv pip install -r requirements.txt                                                                 
+                                                
+ # 기본 의존성만 설치
+ uv sync
+ 
+ # 개발 도구 포함
+ uv sync --all-extras
+ 
+ # Qwen3 GPU 모델 지원 포함
+ uv sync --extra qwen3
+ 
+ # 설치 확인
+ uv run python -c "import fastapi, onnxruntime; print('OK')"
                                                                                                     
  5. 설정 파일 생성                                                                                  
                                                                                                     
