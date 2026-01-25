@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from src.config import get_settings
-from src.exceptions import ModelError
+from src.exceptions import InvalidLanguageError, InvalidVoiceError, ModelError
 from src.model.adapters.base import BaseTTSAdapter
 from src.model.interfaces import (
     ModelCapabilities,
@@ -119,6 +119,38 @@ class Qwen3Adapter(BaseTTSAdapter):
                 f"Error: {exc}",
                 model_name="qwen3",
             ) from exc
+
+    def _validate_params(self, params: SynthesisParams) -> None:
+        """Validate synthesis parameters against capabilities.
+
+        Normalizes voice_id to match Qwen3 case-sensitive voice names.
+        """
+        capabilities = self.capabilities
+
+        if params.language not in capabilities.supported_languages:
+            raise InvalidLanguageError(
+                language=params.language,
+                available_languages=list(capabilities.supported_languages),
+            )
+
+        # Normalize voice_id: try exact match, then case-insensitive match
+        voice_id = params.voice.voice_id
+        if voice_id not in capabilities.supported_voices:
+            # Try case-insensitive match for Qwen3 builtin voices
+            normalized = next(
+                (v for v in capabilities.supported_voices if v.lower() == voice_id.lower()),
+                None,
+            )
+            if normalized:
+                params.voice.voice_id = normalized  # Update to correct case
+            elif not (
+                capabilities.supports_voice_cloning
+                and params.voice.reference_audio_path is not None
+            ):
+                raise InvalidVoiceError(
+                    voice=voice_id,
+                    available_voices=list(capabilities.supported_voices),
+                )
 
     def _determine_device(self, torch: Any) -> str:
         """Determine the device to use for model inference."""

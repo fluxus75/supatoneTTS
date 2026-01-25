@@ -59,6 +59,32 @@ ffmpeg -version
 # FFmpeg 버전 정보 출력되면 OK
 ```
 
+### 3.1 SoX 설치 (Qwen3 오디오 처리용)
+
+SoX(Sound eXchange)는 Qwen3 모델의 오디오 정규화에 필요한 시스템 바이너리입니다.
+
+**Linux (Ubuntu/Debian)**:
+```bash
+sudo apt-get update
+sudo apt-get install sox libsox-fmt-all
+sox --version
+```
+
+**macOS**:
+```bash
+brew install sox
+sox --version
+```
+
+**Windows** (WSL 또는 Git Bash에서):
+```bash
+# WSL 사용 시 (Ubuntu/Debian)
+sudo apt-get update
+sudo apt-get install sox libsox-fmt-all
+
+# 또는 Windows 네이티브: http://sox.sourceforge.net/
+```
+
 ---
 
 ## 서버 실행
@@ -326,24 +352,33 @@ afplay output.wav
 
 ### Qwen3 (GPU, 선택적)
 
+사전 조건:
+- `uv sync --extra qwen3` 설치
+- `python scripts/setup_qwen3.py` 실행 (모델 가중치 다운로드)
+- SoX 바이너리 설치 (위 섹션 참조)
+
 ```bash
 # Qwen3 모델 사용 (설치된 경우)
+# 음성 이름: Ryan, Lucy, Sarah, Oliver, Emma, Alex, Bella, Charlie, Diana, Eric
 curl -X POST http://localhost:8000/api/synthesize \
   -H "Content-Type: application/json" \
   -d '{
     "model": "qwen3",
     "text": "你好世界",
-    "language": "zh"
+    "language": "zh",
+    "voice": "Ryan"
   }' | jq
 ```
 
-| 테스트 | 언어 코드 | 예상 결과 |
-|--------|----------|----------|
-| 중국어 | zh | 중국어 음성 |
-| 일본어 | ja | 일본어 음성 |
-| 독일어 | de | 독일어 음성 |
-| 러시아어 | ru | 러시아어 음성 |
-| 이탈리아어 | it | 이탈리아어 음성 |
+| 테스트 | 언어 코드 | 음성 | 예상 결과 |
+|--------|----------|------|----------|
+| 중국어 | zh | Ryan | 중국어 음성 (남성) |
+| 일본어 | ja | Lucy | 일본어 음성 (여성) |
+| 독일어 | de | Sarah | 독일어 음성 (여성) |
+| 러시아어 | ru | Oliver | 러시아어 음성 (남성) |
+| 이탈리아어 | it | Emma | 이탈리아어 음성 (여성) |
+
+**주의**: 음성 이름은 **대소문자 구분** (예: "ryan"이 아니라 "Ryan")
 
 ---
 
@@ -496,12 +531,33 @@ brew install ffmpeg
 
 ### Qwen3 로드 실패
 
+**"No module named 'sox'" 에러**:
+```bash
+# SoX 바이너리 설치 필요 (Python 패키지 아님)
+# Linux:
+sudo apt-get install sox libsox-fmt-all
+
+# macOS:
+brew install sox
+
+# 설치 확인:
+sox --version
+```
+
+**CUDA 관련 에러**:
 ```bash
 # CUDA 확인
 python3 -c "import torch; print(torch.cuda.is_available())"
 
 # CPU 모드 강제
 TTS_FORCE_CPU=true uvicorn src.api.main:app --reload
+```
+
+**Invalid voice 에러**:
+```bash
+# 음성 이름은 대소문자 구분 필수
+# 사용 가능: Ryan, Lucy, Sarah, Oliver, Emma, Alex, Bella, Charlie, Diana, Eric
+# RYAN, ryan 등은 자동 정규화됨
 ```
 
 ### 메모리 부족
