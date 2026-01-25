@@ -120,11 +120,23 @@ class Qwen3Adapter(BaseTTSAdapter):
                 model_name="qwen3",
             ) from exc
 
-    def _validate_params(self, params: SynthesisParams) -> None:
-        """Validate synthesis parameters against capabilities.
+    def _normalize_voice_id(self, voice_id: str) -> str:
+        """Normalize voice_id to match Qwen3 case-sensitive voice names.
 
-        Normalizes voice_id to match Qwen3 case-sensitive voice names.
+        Tries exact match first, then case-insensitive match for builtin voices.
         """
+        if voice_id in self.BUILTIN_VOICES:
+            return voice_id  # Exact match
+
+        # Try case-insensitive match
+        normalized = next(
+            (v for v in self.BUILTIN_VOICES if v.lower() == voice_id.lower()),
+            None,
+        )
+        return normalized if normalized else voice_id
+
+    def _validate_params(self, params: SynthesisParams) -> None:
+        """Validate synthesis parameters against capabilities."""
         capabilities = self.capabilities
 
         if params.language not in capabilities.supported_languages:
@@ -133,17 +145,13 @@ class Qwen3Adapter(BaseTTSAdapter):
                 available_languages=list(capabilities.supported_languages),
             )
 
-        # Normalize voice_id: try exact match, then case-insensitive match
         voice_id = params.voice.voice_id
-        if voice_id not in capabilities.supported_voices:
-            # Try case-insensitive match for Qwen3 builtin voices
-            normalized = next(
-                (v for v in capabilities.supported_voices if v.lower() == voice_id.lower()),
-                None,
-            )
-            if normalized:
-                params.voice.voice_id = normalized  # Update to correct case
-            elif not (
+        # Try to normalize voice_id for case-insensitive match
+        normalized_voice_id = self._normalize_voice_id(voice_id)
+
+        if normalized_voice_id not in capabilities.supported_voices:
+            # Not a builtin voice, check if voice cloning is available
+            if not (
                 capabilities.supports_voice_cloning
                 and params.voice.reference_audio_path is not None
             ):
@@ -231,7 +239,9 @@ class Qwen3Adapter(BaseTTSAdapter):
 
         input_ids = self._tokenize_texts([self._build_assistant_text(params.text)])
         languages = [self._map_language(params.language)]
-        speakers = [params.voice.voice_id]
+        # Normalize voice_id for case-insensitive match (e.g., "ryan" -> "Ryan")
+        normalized_voice_id = self._normalize_voice_id(params.voice.voice_id)
+        speakers = [normalized_voice_id]
 
         with torch.no_grad():
             talker_codes_list, _ = self._model.generate(
