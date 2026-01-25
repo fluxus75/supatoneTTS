@@ -29,6 +29,8 @@ qwen3 = [
     "huggingface-hub>=0.36.0",
     "librosa>=0.11.0",
     "torch>=2.0.0",
+    "torchaudio>=2.0.0",
+    "einops>=0.7.0",
     "transformers>=4.30.0",
     "sox>=1.4.1",
 ]
