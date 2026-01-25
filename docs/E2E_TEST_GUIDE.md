@@ -357,28 +357,37 @@ afplay output.wav
 - `python scripts/setup_qwen3.py` 실행 (모델 가중치 다운로드)
 - SoX 바이너리 설치 (위 섹션 참조)
 
+**주의**: Qwen3-TTS-12Hz-0.6B-Base 모델은 **builtin 음성을 지원하지 않습니다**.
+음성 클로닝(reference_audio 제공) 모드만 사용 가능합니다.
+
+#### 음성 클로닝 사용 예시
+
 ```bash
-# Qwen3 모델 사용 (설치된 경우)
-# 음성 이름: Ryan, Lucy, Sarah, Oliver, Emma, Alex, Bella, Charlie, Diana, Eric
+# 1. 먼저 참조 오디오 파일 준비 (example_voice.wav)
+# 2. 그 오디오를 base64로 인코딩하여 전송
+
 curl -X POST http://localhost:8000/api/synthesize \
   -H "Content-Type: application/json" \
   -d '{
     "model": "qwen3",
-    "text": "你好世界",
-    "language": "zh",
-    "voice": "Ryan"
+    "text": "원하는 텍스트",
+    "language": "ko",
+    "voice_clone": {
+      "reference_audio": "base64_encoded_audio_data",
+      "reference_text": "참조 오디오의 텍스트"
+    }
   }' | jq
 ```
 
-| 테스트 | 언어 코드 | 음성 | 예상 결과 |
-|--------|----------|------|----------|
-| 중국어 | zh | Ryan | 중국어 음성 (남성) |
-| 일본어 | ja | Lucy | 일본어 음성 (여성) |
-| 독일어 | de | Sarah | 독일어 음성 (여성) |
-| 러시아어 | ru | Oliver | 러시아어 음성 (남성) |
-| 이탈리아어 | it | Emma | 이탈리아어 음성 (여성) |
+#### 모델 제한사항
 
-**주의**: 음성 이름은 **대소문자 구분** (예: "ryan"이 아니라 "Ryan")
+| 항목 | Supertonic | Qwen3 (0.6B) |
+|------|-----------|-------------|
+| Builtin 음성 | ✅ 6개 (F1-F3, M1-M3) | ❌ 없음 |
+| 음성 클로닝 | ❌ 미지원 | ✅ 지원 |
+| 지원 언어 | 5개 | 10개 |
+
+**대안**: 더 큰 Qwen3 모델이나 Supertonic 모델 사용
 
 ---
 

@@ -278,7 +278,7 @@ class TestQwen3Adapter:
         assert caps.sample_rate == 24000
 
     def test_synthesize_returns_expected_output(self, monkeypatch: Any) -> None:
-        """Synthesize returns normalized output for builtin voices."""
+        """Synthesize returns normalized output using voice cloning."""
         import sys
         from pathlib import Path
 
@@ -312,16 +312,25 @@ class TestQwen3Adapter:
         def fake_do_load() -> None:
             adapter._model = object()
             adapter._processor = object()
+            # Mock actual voices (0.6B model has no builtin speakers)
+            adapter._actual_voices = ()
 
         monkeypatch.setattr(adapter, "_do_load", fake_do_load)
-        monkeypatch.setattr(adapter, "_synthesize_builtin", lambda _: np.zeros(24000, dtype=np.float32))
+        # Mock voice cloning since builtin voices are not available
+        monkeypatch.setattr(adapter, "_synthesize_with_clone", lambda _: np.zeros(24000, dtype=np.float32))
 
         adapter.load()
 
+        # Test voice cloning mode (model doesn't have builtin speakers)
         params = SynthesisParams(
             text="hello",
             language="en",
-            voice=VoiceConfig(voice_id="Ryan", display_name="Ryan"),
+            voice=VoiceConfig(
+                voice_id="custom_voice",
+                display_name="Custom Voice",
+                reference_audio_path=Path("test_audio.wav"),
+                reference_text="test",
+            ),
         )
         result = adapter.synthesize(params)
 

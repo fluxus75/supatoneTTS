@@ -37,18 +37,9 @@ class Qwen3Adapter(BaseTTSAdapter):
         "it",
     )
     SAMPLE_RATE = 24000
-    BUILTIN_VOICES = (
-        "Ryan",
-        "Lucy",
-        "Sarah",
-        "Oliver",
-        "Emma",
-        "Alex",
-        "Bella",
-        "Charlie",
-        "Diana",
-        "Eric",
-    )
+    # Note: Qwen3-TTS-12Hz-0.6B-Base doesn't have builtin speakers
+    # Use voice cloning (reference_audio) for custom voices
+    BUILTIN_VOICES = ()
     LANGUAGE_NAME_MAP = {
         "ko": "korean",
         "en": "english",
@@ -68,12 +59,15 @@ class Qwen3Adapter(BaseTTSAdapter):
         self._model: Any = None
         self._processor: Any = None
         self._device: str = "cpu"
+        self._actual_voices: tuple[str, ...] | None = None
 
     def _build_capabilities(self) -> ModelCapabilities:
+        # Use actual voices from model config if available, otherwise fallback to builtin
+        voices = self._actual_voices if self._actual_voices else self.BUILTIN_VOICES
         return ModelCapabilities(
             model_type=ModelType.QWEN3,
             supported_languages=self.SUPPORTED_LANGUAGES,
-            supported_voices=self.BUILTIN_VOICES,
+            supported_voices=voices,
             supports_voice_cloning=True,
             requires_gpu=True,
             sample_rate=self.SAMPLE_RATE,
@@ -110,6 +104,23 @@ class Qwen3Adapter(BaseTTSAdapter):
             loader = LocalQwen3TTSLoader(model_path)
             self._model = loader.load_model(device=self._device)
             self._processor = loader.load_processor()
+
+            # Extract actual supported voices from model config
+            if hasattr(self._model, "config") and hasattr(self._model.config, "talker_config"):
+                talker_config = self._model.config.talker_config
+                if hasattr(talker_config, "spk_id") and talker_config.spk_id:
+                    # spk_id is a dict with speaker names as keys
+                    actual_voices = tuple(sorted(talker_config.spk_id.keys()))
+                    self._actual_voices = tuple(v.capitalize() for v in actual_voices)
+                    logger.info("Qwen3 supported voices: %s", self._actual_voices)
+                else:
+                    # Model doesn't have predefined speakers; only voice cloning supported
+                    logger.warning(
+                        "Qwen3 model does not have builtin speakers. "
+                        "Use voice cloning with reference_audio instead."
+                    )
+                    self._actual_voices = ()  # Empty tuple means no builtin voices
+
             logger.info("Qwen3 model loaded from local filesystem on %s", self._device)
         except Exception as exc:
             raise ModelError(
@@ -123,14 +134,16 @@ class Qwen3Adapter(BaseTTSAdapter):
     def _normalize_voice_id(self, voice_id: str) -> str:
         """Normalize voice_id to match Qwen3 case-sensitive voice names.
 
-        Tries exact match first, then case-insensitive match for builtin voices.
+        Tries exact match first, then case-insensitive match for actual/builtin voices.
         """
-        if voice_id in self.BUILTIN_VOICES:
+        voices = self._actual_voices if self._actual_voices else self.BUILTIN_VOICES
+
+        if voice_id in voices:
             return voice_id  # Exact match
 
         # Try case-insensitive match
         normalized = next(
-            (v for v in self.BUILTIN_VOICES if v.lower() == voice_id.lower()),
+            (v for v in voices if v.lower() == voice_id.lower()),
             None,
         )
         return normalized if normalized else voice_id
@@ -336,10 +349,16 @@ class Qwen3Adapter(BaseTTSAdapter):
         return wavs[0]
 
     def get_voices(self) -> tuple[VoiceConfig, ...]:
+        """Return available voices for Qwen3 model.
+
+        Note: Qwen3-TTS-12Hz-0.6B-Base doesn't have builtin speakers.
+        Use voice cloning with reference_audio for custom voices.
+        """
+        voices = self._actual_voices if self._actual_voices else self.BUILTIN_VOICES
         return tuple(
             VoiceConfig(
                 voice_id=voice,
                 display_name=voice,
             )
-            for voice in self.BUILTIN_VOICES
+            for voice in voices
         )
