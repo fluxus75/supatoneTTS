@@ -147,11 +147,8 @@ class ModelLoader:
             errors=tuple(errors),
         )
 
-    def load(self, auto_download: bool = False) -> None:
+    def load(self) -> None:
         """Load the TTS model using direct ONNX inference.
-
-        Args:
-            auto_download: Not used in v2.0.0 approach (kept for API compatibility).
 
         Raises:
             ModelError: If model loading fails.
