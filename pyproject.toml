@@ -30,6 +30,7 @@ qwen3 = [
     "librosa>=0.11.0",
     "torch>=2.0.0",
     "transformers>=4.30.0",
+    "sox>=1.4.1",
 ]
 
 [tool.pytest.ini_options]

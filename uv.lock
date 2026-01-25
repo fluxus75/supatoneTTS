@@ -1470,6 +1470,16 @@ wheels = [
 ]
 
 [[package]]
+name = "sox"
+version = "1.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/a2/d8e0d8fd7abf509ead4a2cb0fb24e5758b5330166bf9223d5cb9f98a7e8d/sox-1.5.0.tar.gz", hash = "sha256:12c7be5bb1f548d891fe11e82c08cf5f1a1d74e225298f60082e5aeb2469ada0", size = 63905, upload-time = "2024-03-20T16:59:37.385Z" }
+
+[[package]]
 name = "soxr"
 version = "1.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1565,6 +1575,7 @@ dev = [
 qwen3 = [
     { name = "huggingface-hub" },
     { name = "librosa" },
+    { name = "sox" },
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -1591,6 +1602,7 @@ requires-dist = [
     { name = "python-multipart", specifier = "==0.0.18" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.10.0" },
     { name = "soundfile", specifier = "==0.12.1" },
+    { name = "sox", marker = "extra == 'qwen3'", specifier = ">=1.4.1" },
     { name = "supertonic", specifier = ">=1.0.0" },
     { name = "torch", marker = "extra == 'qwen3'", specifier = ">=2.0.0" },
     { name = "transformers", specifier = ">=4.57.6" },
