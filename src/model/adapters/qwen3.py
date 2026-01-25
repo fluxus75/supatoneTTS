@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
@@ -18,9 +17,6 @@ from src.model.interfaces import (
     SynthesisParams,
     VoiceConfig,
 )
-
-if TYPE_CHECKING:
-    from transformers import AutoModel, AutoProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +49,18 @@ class Qwen3Adapter(BaseTTSAdapter):
         "Diana",
         "Eric",
     )
+    LANGUAGE_NAME_MAP = {
+        "ko": "korean",
+        "en": "english",
+        "zh": "chinese",
+        "ja": "japanese",
+        "de": "german",
+        "fr": "french",
+        "ru": "russian",
+        "pt": "portuguese",
+        "es": "spanish",
+        "it": "italian",
+    }
 
     def __init__(self) -> None:
         super().__init__()
@@ -88,15 +96,29 @@ class Qwen3Adapter(BaseTTSAdapter):
             ) from exc
 
         self._device = self._determine_device(torch)
-        model_name = self._settings.qwen3_model_name
         model_path = self._settings.qwen3_model_path
 
-        self._processor, self._model = self._load_model(model_path, model_name)
+        try:
+            from assets.qwen3.loader import LocalQwen3TTSLoader
+        except ImportError as exc:
+            raise ImportError(
+                "Failed to import Qwen3 loader from assets/qwen3. "
+                "Ensure assets/qwen3/loader.py exists."
+            ) from exc
 
-        if hasattr(self._model, "to"):
-            self._model = self._model.to(self._device)
-
-        logger.info("Qwen3 model loaded on %s", self._device)
+        try:
+            loader = LocalQwen3TTSLoader(model_path)
+            self._model = loader.load_model(device=self._device)
+            self._processor = loader.load_processor()
+            logger.info("Qwen3 model loaded from local filesystem on %s", self._device)
+        except Exception as exc:
+            raise ModelError(
+                f"Failed to load Qwen3 model from local path '{model_path}'. "
+                f"Check: 1) Path exists, 2) Model weights present, "
+                f"3) Run setup: python scripts/setup_qwen3.py. "
+                f"Error: {exc}",
+                model_name="qwen3",
+            ) from exc
 
     def _determine_device(self, torch: Any) -> str:
         """Determine the device to use for model inference."""
@@ -106,72 +128,6 @@ class Qwen3Adapter(BaseTTSAdapter):
             return f"cuda:{self._settings.cuda_device}"
         logger.warning("CUDA not available, using CPU for Qwen3")
         return "cpu"
-
-    def _load_model(
-        self, local_path: Path, hf_model_name: str
-    ) -> tuple[Any, Any]:
-        """Load model from local path or HuggingFace with fallback."""
-        from transformers import AutoModel, AutoProcessor
-
-        if local_path.exists():
-            logger.info("Attempting to load Qwen3 from local path: %s", local_path)
-            try:
-                return self._load_from_path(str(local_path), local_files_only=True)
-            except (OSError, ValueError, RuntimeError) as e:
-                # Catch specific exceptions: missing files, corrupt data, model errors
-                logger.warning(
-                    "Local model at '%s' failed to load (Error: %s). "
-                    "Falling back to HuggingFace: %s",
-                    local_path,
-                    e,
-                    hf_model_name,
-                )
-        else:
-            logger.info("Local model path not found: %s. Will try HuggingFace.", local_path)
-
-        return self._load_from_huggingface(hf_model_name)
-
-    def _load_from_path(
-        self, path: str, local_files_only: bool = False
-    ) -> tuple[Any, Any]:
-        """Load processor and model from a path."""
-        from transformers import AutoModel, AutoProcessor
-
-        # Qwen3 uses custom architecture (qwen3_tts) which requires trust_remote_code=True
-        # This applies to both local and remote models
-        trust_code = self._settings.trust_remote_code or local_files_only
-
-        if local_files_only and not self._settings.trust_remote_code:
-            logger.warning(
-                "Loading Qwen3 model from local path requires trust_remote_code=True "
-                "for custom architecture support"
-            )
-
-        processor = AutoProcessor.from_pretrained(
-            path,
-            trust_remote_code=trust_code,
-            local_files_only=local_files_only,
-        )
-        model = AutoModel.from_pretrained(
-            path,
-            trust_remote_code=trust_code,
-            local_files_only=local_files_only,
-        )
-        return processor, model
-
-    def _load_from_huggingface(self, model_name: str) -> tuple[Any, Any]:
-        """Load model from HuggingFace Hub."""
-        logger.info("Loading Qwen3 from HuggingFace: %s", model_name)
-        try:
-            return self._load_from_path(model_name, local_files_only=False)
-        except Exception as e:
-            raise ModelError(
-                f"Failed to load Qwen3 model '{model_name}' from HuggingFace. "
-                f"Verify: 1) Network connection, 2) Model name is correct, "
-                f"3) HF_TOKEN environment variable set for private models. "
-                f"Original error: {e}",
-                model_name=model_name,
-            ) from e
 
     def _do_unload(self) -> None:
         self._model = None
@@ -184,6 +140,34 @@ class Qwen3Adapter(BaseTTSAdapter):
                 torch.cuda.empty_cache()
         except ImportError:
             pass
+
+    def _map_language(self, language: str) -> str:
+        return self.LANGUAGE_NAME_MAP.get(language, language)
+
+    def _build_assistant_text(self, text: str) -> str:
+        return f"<|im_start|>assistant\n{text}<|im_end|>\n<|im_start|>assistant\n"
+
+    def _build_ref_text(self, text: str) -> str:
+        return f"<|im_start|>assistant\n{text}<|im_end|>\n"
+
+    def _tokenize_texts(self, texts: list[str]) -> list[Any]:
+        input_ids = []
+        for text in texts:
+            inputs = self._processor(text=text, return_tensors="pt", padding=True)
+            input_id = inputs["input_ids"].to(self._device)
+            input_id = input_id.unsqueeze(0) if input_id.dim() == 1 else input_id
+            input_ids.append(input_id)
+        return input_ids
+
+    def _decode_audio(self, talker_codes_list: list[Any]) -> Any:
+        speech_tokenizer = getattr(self._model, "speech_tokenizer", None)
+        if speech_tokenizer is None:
+            raise RuntimeError("Speech tokenizer not loaded for Qwen3 model")
+
+        wavs, _sr = speech_tokenizer.decode(
+            [{"audio_codes": codes} for codes in talker_codes_list]
+        )
+        return wavs[0]
 
     def _do_synthesize(self, params: SynthesisParams) -> SynthesisOutput:
         if self._model is None or self._processor is None:
@@ -213,40 +197,101 @@ class Qwen3Adapter(BaseTTSAdapter):
     def _synthesize_builtin(self, params: SynthesisParams) -> Any:
         import torch
 
-        inputs = self._processor(
-            text=params.text,
-            voice=params.voice.voice_id,
-            language=params.language,
-            return_tensors="pt",
-        )
-        if hasattr(inputs, "to"):
-            inputs = inputs.to(self._device)
+        input_ids = self._tokenize_texts([self._build_assistant_text(params.text)])
+        languages = [self._map_language(params.language)]
+        speakers = [params.voice.voice_id]
 
         with torch.no_grad():
-            outputs = self._model.generate(**inputs)
+            talker_codes_list, _ = self._model.generate(
+                input_ids=input_ids,
+                languages=languages,
+                speakers=speakers,
+            )
 
-        return outputs.audio
+        return self._decode_audio(talker_codes_list)
 
     def _synthesize_with_clone(self, params: SynthesisParams) -> Any:
         import torch
         import soundfile as sf
 
-        ref_audio, _ref_sr = sf.read(str(params.voice.reference_audio_path))
+        ref_audio, ref_sr = sf.read(str(params.voice.reference_audio_path))
+        if ref_audio.ndim > 1:
+            ref_audio = ref_audio.mean(axis=-1)
 
-        inputs = self._processor(
-            text=params.text,
-            reference_audio=ref_audio,
-            reference_text=params.voice.reference_text,
-            language=params.language,
-            return_tensors="pt",
+        x_vector_only_mode = not params.voice.reference_text
+        if not x_vector_only_mode and not params.voice.reference_text:
+            raise ValueError("reference_text is required for ICL voice cloning")
+
+        speech_tokenizer = getattr(self._model, "speech_tokenizer", None)
+        if speech_tokenizer is None:
+            raise RuntimeError("Speech tokenizer not loaded for Qwen3 model")
+
+        ref_code = None
+        if not x_vector_only_mode:
+            enc = speech_tokenizer.encode(ref_audio.astype(float), sr=ref_sr)
+            ref_code = enc.audio_codes[0]
+
+        speaker_sr = getattr(self._model, "speaker_encoder_sample_rate", self.SAMPLE_RATE)
+        if ref_sr != speaker_sr:
+            try:
+                import librosa
+            except ImportError as exc:
+                raise ImportError("librosa is required for voice clone resampling") from exc
+            ref_audio = librosa.resample(
+                y=ref_audio.astype(float),
+                orig_sr=int(ref_sr),
+                target_sr=int(speaker_sr),
+            )
+
+        speaker_embed = self._model.extract_speaker_embedding(
+            audio=ref_audio.astype(float),
+            sr=int(speaker_sr),
         )
-        if hasattr(inputs, "to"):
-            inputs = inputs.to(self._device)
+
+        voice_clone_prompt = {
+            "ref_code": [ref_code],
+            "ref_spk_embedding": [speaker_embed],
+            "x_vector_only_mode": [x_vector_only_mode],
+            "icl_mode": [not x_vector_only_mode],
+        }
+
+        input_ids = self._tokenize_texts([self._build_assistant_text(params.text)])
+        ref_ids = None
+        if params.voice.reference_text and not x_vector_only_mode:
+            ref_ids = [
+                self._tokenize_texts(
+                    [self._build_ref_text(params.voice.reference_text)]
+                )[0]
+            ]
+
+        languages = [self._map_language(params.language)]
 
         with torch.no_grad():
-            outputs = self._model.generate(**inputs)
+            talker_codes_list, _ = self._model.generate(
+                input_ids=input_ids,
+                ref_ids=ref_ids,
+                voice_clone_prompt=voice_clone_prompt,
+                languages=languages,
+            )
 
-        return outputs.audio
+        codes_for_decode = []
+        for codes in talker_codes_list:
+            if ref_code is not None:
+                codes_for_decode.append(torch.cat([ref_code.to(codes.device), codes], dim=0))
+            else:
+                codes_for_decode.append(codes)
+
+        wavs, _sr = speech_tokenizer.decode(
+            [{"audio_codes": codes} for codes in codes_for_decode]
+        )
+
+        if ref_code is not None:
+            ref_len = int(ref_code.shape[0])
+            total_len = int(codes_for_decode[0].shape[0])
+            cut = int(ref_len / max(total_len, 1) * wavs[0].shape[0])
+            return wavs[0][cut:]
+
+        return wavs[0]
 
     def get_voices(self) -> tuple[VoiceConfig, ...]:
         return tuple(

@@ -11,8 +11,8 @@ def test_default_model_settings() -> None:
 
     assert settings.default_model == "supertonic"
     assert settings.qwen3_model_name == "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+    assert str(settings.qwen3_model_path) == "assets/qwen3_weights/12hz-base"
     assert settings.exclusive_model_loading is True
-    assert settings.trust_remote_code is False  # Secure default - must be explicitly enabled
 
 
 def test_gpu_settings_defaults() -> None:

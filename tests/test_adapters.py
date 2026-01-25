@@ -303,8 +303,7 @@ class TestQwen3Adapter:
         settings.force_cpu = True
         settings.cuda_device = 0
         settings.qwen3_model_name = "dummy"
-        settings.qwen3_model_path = Path("assets/qwen3")
-        settings.trust_remote_code = True
+        settings.qwen3_model_path = Path("assets/qwen3_weights/12hz-base")
 
         monkeypatch.setattr("src.model.adapters.qwen3.get_settings", lambda: settings)
 
@@ -329,3 +328,53 @@ class TestQwen3Adapter:
         assert result.sample_rate == 24000
         assert result.duration_seconds == 1.0
         assert len(result.audio_data) == 24000
+
+    def test_do_load_uses_local_loader(self, monkeypatch: Any) -> None:
+        """Adapter loads model and processor via local loader."""
+        import importlib.machinery
+        import sys
+        from types import ModuleType
+
+        class DummyCuda:
+            @staticmethod
+            def is_available() -> bool:
+                return False
+
+        dummy_torch = ModuleType("torch")
+        dummy_torch.cuda = DummyCuda()
+        dummy_torch.__spec__ = importlib.machinery.ModuleSpec("torch", loader=None)
+        monkeypatch.setitem(sys.modules, "torch", dummy_torch)
+
+        dummy_transformers = ModuleType("transformers")
+        dummy_transformers.__spec__ = importlib.machinery.ModuleSpec(
+            "transformers", loader=None
+        )
+        monkeypatch.setitem(sys.modules, "transformers", dummy_transformers)
+
+        loader_module = ModuleType("assets.qwen3.loader")
+
+        class DummyLoader:
+            def __init__(self, path: Path) -> None:
+                self.path = path
+
+            def load_model(self, device: str) -> dict[str, object]:
+                return {"device": device, "path": self.path}
+
+            def load_processor(self) -> str:
+                return "processor"
+
+        loader_module.LocalQwen3TTSLoader = DummyLoader
+        monkeypatch.setitem(sys.modules, "assets.qwen3.loader", loader_module)
+
+        settings = MagicMock()
+        settings.force_cpu = True
+        settings.cuda_device = 0
+        settings.qwen3_model_path = Path("assets/qwen3_weights/12hz-base")
+
+        monkeypatch.setattr("src.model.adapters.qwen3.get_settings", lambda: settings)
+
+        adapter = Qwen3Adapter()
+        adapter._do_load()
+
+        assert adapter._processor == "processor"
+        assert adapter._model["path"] == settings.qwen3_model_path

@@ -66,3 +66,7 @@ htmlcov/
 
 # Claude
 .claude/
+
+# Qwen3 model weights (auto-downloaded by setup_qwen3.py)
+assets/qwen3_weights/
+.hf_cache/

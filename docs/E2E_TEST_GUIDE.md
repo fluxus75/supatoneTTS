@@ -30,6 +30,15 @@ uv sync --extra qwen3
 uv sync --all-extras
 ```
 
+### 1.1 Qwen3 로컬 모델 준비 (선택)
+
+Qwen3는 가중치 파일(약 2.4GB)이 필요합니다. 아래 스크립트를 1회 실행하면
+`assets/qwen3_weights/12hz-base`에 내려받아 오프라인 로드가 가능합니다.
+
+```bash
+uv run python scripts/setup_qwen3.py
+```
+
 ### 2. 모델 파일 확인
 
 ```bash

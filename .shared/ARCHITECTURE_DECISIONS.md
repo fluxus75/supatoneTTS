@@ -110,6 +110,45 @@
 - **Date**: 2026-01-24
 - **Author**: Claude (Architecture Authority)
 
+## ADR-009: Qwen3 Custom Architecture Extraction for Complete Offline Loading
+- **Status**: Accepted (Final 2026-01-25)
+- **Context**: Qwen3-TTS는 커스텀 아키텍처(qwen3_tts)를 사용. HuggingFace 스냅샷에는 커스텀 코드 미포함. HF에서 다운로드하지 않고 완전 로컬에서 로드 필요.
+- **Decision**: 공식 qwen-tts 패키지 설치 후 내부 코드 추출 → assets/qwen3에 배치 → 로컬 전용 로드
+- **Rationale**:
+  - 프로젝트 원칙 유지: "No external API calls (local ONNX)" → Qwen3도 완전 로컬
+  - ADR-002 일관성: 완전 로컬 기반 모델 로딩
+  - qwen-tts 패키지 = 커스텀 코드 소스 (신뢰할 수 있는 Alibaba Qwen 팀)
+  - 추출 후 로컬 파일만 사용 → trust_remote_code 불필요 (HF 폴백 없음)
+  - 순수 Python 코드 (~4,200줄) 추출 가능, 바이너리 의존성 없음
+- **Implementation Details**:
+  1. `uv add qwen-tts` (패키지 설치 - 의존성 소스용)
+  2. qwen-tts 패키지에서 5개 핵심 파일 추출:
+     - configuration_qwen3_tts.py → assets/qwen3/configuration.py
+     - processing_qwen3_tts.py → assets/qwen3/processing.py
+     - modeling_qwen3_tts.py → assets/qwen3/modeling.py (import 수정)
+     - qwen3_tts_tokenizer.py → assets/qwen3/tokenizer.py (import 수정)
+     - tokenizer_{12hz,25hz}/ → assets/qwen3/codecs/
+  3. `assets/qwen3/loader.py` 작성: 로컬 모델 로드 전용 (HF 폴백 없음)
+  4. src/model/adapters/qwen3.py: 커스텀 loader 사용
+  5. 모델 가중치: assets/qwen3_weights/에 로컬 저장
+- **Constraints**:
+  - transformers >=4.57.6 필수 (qwen3_tts 지원)
+  - 모델 가중치 다운로드는 1회만 필요 (이후 로컬 캐시)
+  - 초기 설정: qwen-tts로 모델 다운로드 → assets/qwen3_weights에 이동 → 패키지 제거 가능
+- **Alternatives Rejected**:
+  - qwen-tts 패키지만 사용: 패키지 설치 필수, 네트워크 의존
+  - 로컬 스냅샷 + trust_remote_code: HF에서 커스텀 코드 미제공으로 불가능
+  - Transformers 4.57+ 네이티브: qwen3_tts 미포함
+- **Consequences**:
+  - 추가 개발 작업: 커스텀 loader.py 구현 필요 (~250줄)
+  - assets/qwen3 폴더: 완전 로컬 아카이브 (~4.2MB 코드)
+  - assets/qwen3_weights 폴더: 모델 가중치 (처음 1회 다운로드)
+  - 배포 후: 완전 오프라인 동작 (네트워크 불필요)
+  - qwen-tts 패키지: 설치 선택사항 (개발 시만 필요)
+- **Date**: 2026-01-25 (Final)
+- **Author**: Claude (Architecture Authority)
+- **Review**: Package structure analysis + extractability verification
+
 ---
 
 ## Template for New ADR
